@@ -1,27 +1,9 @@
 "use client";
 
 import * as React from "react";
-import {
-  Anchor,
-  Building2,
-  Check,
-  CheckCircle2,
-  Clock,
-  Copy,
-  Crosshair,
-  ExternalLink,
-  Lock,
-  Mail,
-  MapPin,
-  Phone,
-  Sparkles,
-  User,
-  Waves,
-} from "lucide-react";
 import { toast } from "sonner";
 import { formatDMS, getGoogleMapsUrl } from "@/lib/mentawai-v3/geo";
 import {
-  V3_STATUS_STYLE,
   type RealMentawaiPlot,
   type V3PlotStatus,
 } from "@/lib/mentawai-v3/plots";
@@ -30,13 +12,11 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Input, Label, Textarea } from "@/components/ui/input";
+import { ArrowUpRightGlyph, CheckHairlineGlyph } from "./v3-glyphs";
 
 export interface V3PlotInquiryModalProps {
   open: boolean;
@@ -49,70 +29,66 @@ type InquiryTypeOption = {
   id: string;
   label: string;
   sublabel: string;
-  icon: React.ComponentType<{ className?: string }>;
 };
 
 const INQUIRY_OPTIONS_BY_STATUS: Record<V3PlotStatus, InquiryTypeOption[]> = {
   available: [
     {
-      id: "private-boat-heli-tour",
-      label: "Private Boat & Heli Tour",
-      sublabel: "Speedboat or helicopter charter from Padang",
-      icon: Anchor,
+      id: "private-boat-inspection",
+      label: "Private Boat Inspection",
+      sublabel: "Speedboat or helicopter transfer from Padang",
     },
     {
-      id: "14-day-hold",
-      label: "14-Day Plot Hold",
-      sublabel: "Priority exclusivity for legal due diligence",
-      icon: Lock,
+      id: "14-day-exclusivity-hold",
+      label: "14-Day Exclusivity Hold",
+      sublabel: "Priority reservation for legal due diligence",
     },
     {
-      id: "turnkey-buildview-villa",
-      label: "Turnkey BuildView Villa Quote",
-      sublabel: "Architectural brief + remote BuildView delivery",
-      icon: Building2,
+      id: "turnkey-villa-estimate",
+      label: "Turnkey Villa Estimate",
+      sublabel: "Architectural brief & remote BuildView delivery",
     },
   ],
   reserved: [
     {
       id: "priority-waitlist",
-      label: "Join Priority Waitlist",
-      sublabel: "First notification if current hold releases",
-      icon: Clock,
+      label: "Priority Waitlist",
+      sublabel: "First notice if the current 14-day hold releases",
     },
     {
-      id: "private-boat-heli-tour",
-      label: "Private Boat & Heli Tour",
+      id: "private-boat-inspection",
+      label: "Private Boat Inspection",
       sublabel: "Inspect Pulau Karangmajat & open beachfronts",
-      icon: Anchor,
     },
     {
-      id: "turnkey-buildview-villa",
-      label: "Turnkey BuildView Villa Quote",
-      sublabel: "Estimate turnkey build scope with BuildView",
-      icon: Building2,
+      id: "turnkey-villa-estimate",
+      label: "Turnkey Villa Estimate",
+      sublabel: "Preliminary build scope via BuildView",
     },
   ],
   sold: [
     {
-      id: "similar-karangmajat-parcels",
-      label: "Similar Karangmajat Parcels",
+      id: "comparable-parcels",
+      label: "Comparable Parcels",
       sublabel: "Curated shortlist of open Karangmajat plots",
-      icon: Sparkles,
     },
     {
-      id: "private-boat-heli-tour",
-      label: "Private Boat & Heli Tour",
-      sublabel: "Visit KM-07 build & available island plots",
-      icon: Anchor,
+      id: "private-boat-inspection",
+      label: "Private Boat Inspection",
+      sublabel: "Tour active construction & open beachfronts",
     },
     {
-      id: "turnkey-buildview-villa",
-      label: "Turnkey BuildView Villa Quote",
+      id: "turnkey-villa-estimate",
+      label: "Turnkey Villa Estimate",
       sublabel: "Commission a similar villa via BuildView",
-      icon: Building2,
     },
   ],
+};
+
+const STATUS_EYEBROW: Record<V3PlotStatus, string> = {
+  available: "AVAILABLE",
+  reserved: "RESERVED · 14-DAY HOLD",
+  sold: "SOLD · ACTIVE BUILDVIEW",
 };
 
 const currencyFormatter = new Intl.NumberFormat("en-US", {
@@ -149,6 +125,15 @@ interface SubmittedReceipt {
   elevationM?: number;
 }
 
+const INPUT_CLASS =
+  "h-10 rounded-md border-stone-900/15 bg-white px-3 text-base text-[#161614] shadow-none placeholder:text-stone-400 focus-visible:border-[#161614]/55 focus-visible:ring-1 focus-visible:ring-[#161614]/15 sm:text-[13.5px]";
+
+const INPUT_ERROR_CLASS =
+  "border-[#A33B2E] focus-visible:border-[#A33B2E] focus-visible:ring-[#A33B2E]/20";
+
+const LABEL_CLASS =
+  "text-[10.5px] font-medium uppercase tracking-[0.14em] text-stone-600";
+
 export function V3PlotInquiryModal({
   open,
   onOpenChange,
@@ -161,7 +146,7 @@ export function V3PlotInquiryModal({
   }, [plot]);
 
   const [selectedInquiry, setSelectedInquiry] = React.useState<string>(
-    options[0]?.label ?? "Private Boat & Heli Tour"
+    options[0]?.label ?? "Private Boat Inspection"
   );
   const [fullName, setFullName] = React.useState("");
   const [email, setEmail] = React.useState("");
@@ -171,8 +156,23 @@ export function V3PlotInquiryModal({
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [receipt, setReceipt] = React.useState<SubmittedReceipt | null>(null);
   const [copiedRef, setCopiedRef] = React.useState(false);
+  const [editorialFont, setEditorialFont] = React.useState<string>("");
+
+  const fontProbeRef = React.useRef<HTMLSpanElement | null>(null);
   const submitTimerRef = React.useRef<number | null>(null);
   const copyTimerRef = React.useRef<number | null>(null);
+
+  // Bridge Next.js Cormorant Garamond CSS variable across the Radix Dialog Portal boundary
+  React.useEffect(() => {
+    if (!fontProbeRef.current) return;
+    const resolved = window
+      .getComputedStyle(fontProbeRef.current)
+      .getPropertyValue("--font-editorial")
+      .trim();
+    if (resolved) {
+      setEditorialFont(resolved);
+    }
+  }, [open]);
 
   React.useEffect(() => {
     return () => {
@@ -202,12 +202,19 @@ export function V3PlotInquiryModal({
           window.clearTimeout(submitTimerRef.current);
           submitTimerRef.current = null;
         }
+        if (receipt) {
+          setFullName("");
+          setEmail("");
+          setPhone("");
+          setNotes("");
+          setReceipt(null);
+        }
         setErrors({});
         setIsSubmitting(false);
       }
       onOpenChange(nextOpen);
     },
-    [onOpenChange]
+    [onOpenChange, receipt]
   );
 
   const validate = (): FormErrors => {
@@ -222,13 +229,13 @@ export function V3PlotInquiryModal({
 
     const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
     if (!trimmedEmail) {
-      nextErrors.email = "Email address is required so we can send the dossier.";
+      nextErrors.email = "Email address is required to deliver your dossier.";
     } else if (!emailPattern.test(trimmedEmail)) {
       nextErrors.email = "Please enter a valid email address.";
     }
 
     if (trimmedPhone && trimmedPhone.replace(/[^0-9]/g, "").length < 6) {
-      nextErrors.phone = "Please enter a valid WhatsApp or phone number.";
+      nextErrors.phone = "Please enter a valid WhatsApp or telephone number.";
     }
 
     return nextErrors;
@@ -264,11 +271,11 @@ export function V3PlotInquiryModal({
       setReceipt(submission);
       setIsSubmitting(false);
 
-      toast.success(`Inquiry received · ${referenceCode}`, {
-        description: `${selectedInquiry} registered for ${plot.code} (${plot.name}).`,
+      toast.success(`Inquiry registered · ${referenceCode}`, {
+        description: `${selectedInquiry} — ${plot.code} ${plot.name}`,
         position: "top-center",
       });
-    }, 360);
+    }, 320);
   };
 
   const handleCopyReference = async () => {
@@ -276,7 +283,7 @@ export function V3PlotInquiryModal({
     try {
       await navigator.clipboard.writeText(receipt.referenceCode);
       setCopiedRef(true);
-      toast.success("Reference code copied", {
+      toast.success("Reference copied", {
         description: receipt.referenceCode,
         position: "top-center",
       });
@@ -303,126 +310,190 @@ export function V3PlotInquiryModal({
     onOpenChange(false);
   };
 
+  const handleRadioKeyDown = (
+    event: React.KeyboardEvent<HTMLButtonElement>,
+    index: number
+  ) => {
+    if (
+      event.key !== "ArrowRight" &&
+      event.key !== "ArrowDown" &&
+      event.key !== "ArrowLeft" &&
+      event.key !== "ArrowUp"
+    ) {
+      return;
+    }
+    event.preventDefault();
+    const delta =
+      event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1;
+    const nextIndex = (index + delta + options.length) % options.length;
+    setSelectedInquiry(options[nextIndex].label);
+  };
+
   if (!plot) {
-    return null;
+    return <span ref={fontProbeRef} aria-hidden="true" className="hidden" />;
   }
 
-  const statusMeta = V3_STATUS_STYLE[plot.status];
   const plotGpsDms = formatDMS(plot.centerLatLon[0], plot.centerLatLon[1]);
-  const plotMapsUrl = getGoogleMapsUrl(plot.centerLatLon[0], plot.centerLatLon[1], 18);
+  const plotMapsUrl = getGoogleMapsUrl(
+    plot.centerLatLon[0],
+    plot.centerLatLon[1],
+    18
+  );
   const roundedElevation =
-    typeof elevationM === "number" && Number.isFinite(elevationM)
-      ? Math.max(0, Math.round(elevationM))
+    typeof elevationM === "number" && Number.isFinite(elevationM) && elevationM > 0
+      ? Math.round(elevationM)
       : null;
 
+  const dialogTitleText =
+    plot.status === "reserved"
+      ? `Priority Waitlist · ${plot.name}`
+      : plot.status === "sold"
+        ? `Comparable Parcels · ${plot.name}`
+        : `Private Dossier · ${plot.name}`;
+
+  const dialogSubtitleText =
+    plot.status === "reserved"
+      ? "Currently held under a 14-day buyer due-diligence window. Register below for priority backup notification."
+      : plot.status === "sold"
+        ? "Actively under construction via BuildView. Connect with our advisory desk for comparable open beachfront parcels."
+        : "Direct advisory for verified survey coordinates, PT PMA ownership structuring, and private island inspection.";
+
+  const submitLabel =
+    plot.status === "reserved"
+      ? "Register for Priority Waitlist"
+      : plot.status === "sold"
+        ? "Request Comparable Parcels"
+        : "Submit Private Inquiry";
+
+  const portalFontStyle = {
+    "--font-editorial":
+      editorialFont || '"Cormorant Garamond", Georgia, "Times New Roman", serif',
+  } as React.CSSProperties;
+
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="flex max-h-[92vh] max-w-xl flex-col gap-0 overflow-hidden rounded-3xl border border-white/75 bg-white/[0.97] p-0 shadow-elevated backdrop-blur-xl">
-        {receipt ? (
-          <div className="overflow-y-auto p-6 sm:p-7">
-            <div className="flex flex-col items-center text-center">
-              <div className="relative mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 ring-8 ring-emerald-50/75">
-                <CheckCircle2 className="h-7 w-7" />
-              </div>
-              <Badge variant="success" className="mb-2.5">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                Private Geospatial Advisory Confirmed
-              </Badge>
-              <DialogTitle className="font-display text-2xl font-semibold tracking-tight text-slate-900">
-                Your Karangmajat dossier is reserved
-              </DialogTitle>
-              <DialogDescription className="mt-2 max-w-md text-sm leading-relaxed text-slate-500">
-                Thank you,{" "}
-                <span className="font-medium text-slate-800">{receipt.fullName}</span>.
-                Our Pulau Karangmajat Private Estates desk will contact{" "}
-                <span className="font-medium text-slate-800">{receipt.email}</span> within
-                4 hours with survey coordinates, PT PMA legal briefing, and transfer logistics.
-              </DialogDescription>
-            </div>
-
-            {/* Reference & Verified Parcel Summary Card */}
-            <div className="mt-6 rounded-2xl border border-slate-200/80 bg-slate-50/85 p-4 sm:p-5">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 pb-3.5">
-                <div>
-                  <p className="text-[10px] font-semibold uppercase tracking-widest text-slate-400">
-                    Reference Code
-                  </p>
-                  <p className="mt-0.5 font-mono text-lg font-semibold tracking-wider text-slate-900">
-                    {receipt.referenceCode}
-                  </p>
+    <>
+      <span ref={fontProbeRef} aria-hidden="true" className="hidden" />
+      <Dialog open={open} onOpenChange={handleOpenChange}>
+        <DialogContent
+          style={portalFontStyle}
+          className={cn(
+            "block max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-[620px] overflow-y-auto overscroll-contain rounded-xl border border-stone-900/15 bg-[#F8F6F1] p-0 text-[#161614] shadow-[0_24px_60px_-20px_rgba(22,22,20,0.28)]",
+            "[&>button]:right-4 [&>button]:top-4 [&>button]:rounded-md [&>button]:p-1.5 [&>button]:text-stone-500 [&>button]:hover:bg-stone-900/[0.06] [&>button]:hover:text-[#161614] [&>button]:focus-visible:ring-1 [&>button]:focus-visible:ring-[#161614]/25"
+          )}
+        >
+          {receipt ? (
+            <div className="px-5 py-6 sm:px-7 sm:py-7">
+              <DialogHeader className="space-y-0 pr-8">
+                <div className="flex items-center gap-2 text-[10.5px] font-medium uppercase tracking-[0.18em] text-stone-600">
+                  <CheckHairlineGlyph className="h-3.5 w-3.5 shrink-0 text-[#161614]" />
+                  <span>INQUIRY REGISTERED</span>
                 </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={handleCopyReference}
-                  className="rounded-full bg-white text-xs"
-                >
-                  {copiedRef ? (
-                    <>
-                      <Check className="h-3.5 w-3.5 text-emerald-600" />
-                      Copied
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5" />
-                      Copy Ref
-                    </>
-                  )}
-                </Button>
-              </div>
+                <DialogTitle className="mt-2 font-[family-name:var(--font-editorial)] text-2xl font-medium leading-tight tracking-tight text-[#161614] sm:text-[28px]">
+                  Your dossier is being prepared
+                </DialogTitle>
+                <DialogDescription className="mt-2 text-[13px] leading-relaxed text-stone-600">
+                  Thank you,{" "}
+                  <span className="font-medium text-[#161614]">
+                    {receipt.fullName}
+                  </span>
+                  . Our Pulau Karangmajat advisory desk will respond to{" "}
+                  <span className="font-medium text-[#161614]">
+                    {receipt.email}
+                  </span>{" "}
+                  within 4 hours with verified survey data, PT PMA title briefing,
+                  and transfer logistics.
+                </DialogDescription>
+              </DialogHeader>
 
-              <div className="mt-3.5 grid gap-3 sm:grid-cols-12">
-                <div className="min-w-0 rounded-xl border border-slate-200/75 bg-white px-3.5 py-2.5 sm:col-span-7">
-                  <p className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
-                    Selected Parcel
-                  </p>
-                  <div className="mt-1 flex min-w-0 items-center gap-2">
-                    <span className="inline-flex shrink-0 whitespace-nowrap rounded-md bg-slate-900 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-white">
-                      {receipt.plot.code}
-                    </span>
-                    <span className="truncate text-sm font-semibold text-slate-900">
-                      {receipt.plot.name}
-                    </span>
+              {/* Hairline-divided editorial receipt */}
+              <div className="mt-6 divide-y divide-stone-900/12 border-y border-stone-900/15">
+                {/* Copyable Reference Row */}
+                <div className="flex items-center justify-between gap-4 py-3.5">
+                  <div>
+                    <p className="text-[10px] font-medium uppercase tracking-[0.16em] text-stone-500">
+                      Reference
+                    </p>
+                    <p className="mt-0.5 whitespace-nowrap font-mono text-base font-medium tracking-[0.12em] text-[#161614]">
+                      {receipt.referenceCode}
+                    </p>
                   </div>
-                  <p className="mt-1 truncate text-xs text-slate-500">
-                    {receipt.plot.zone}
-                    {typeof receipt.elevationM === "number" &&
-                    Number.isFinite(receipt.elevationM)
-                      ? ` · +${Math.max(0, Math.round(receipt.elevationM))}m ASL`
-                      : ` · ${receipt.plot.frontageM}m frontage`}
-                  </p>
+                  <button
+                    type="button"
+                    onClick={handleCopyReference}
+                    className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-stone-900/15 bg-white px-3 py-1.5 text-[11px] font-medium tracking-[0.04em] text-[#161614] transition-colors hover:border-[#161614] hover:bg-[#161614] hover:text-[#F8F6F1] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#161614]/30"
+                  >
+                    {copiedRef ? (
+                      <>
+                        <CheckHairlineGlyph className="h-3 w-3 shrink-0" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <span>Copy Ref</span>
+                    )}
+                  </button>
                 </div>
 
-                <div className="min-w-0 rounded-xl border border-slate-200/75 bg-white px-3.5 py-2.5 sm:col-span-5">
-                  <p className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
+                {/* Parcel Row — single-line whitespace-nowrap parcel code, zero truncation */}
+                <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
+                  <p className="shrink-0 text-[10px] font-medium uppercase tracking-[0.16em] text-stone-500">
+                    Parcel
+                  </p>
+                  <div className="sm:text-right">
+                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 sm:justify-end">
+                      <span className="shrink-0 whitespace-nowrap font-mono text-xs font-medium tracking-wide text-[#161614]">
+                        {receipt.plot.code}
+                      </span>
+                      <span className="text-stone-400" aria-hidden="true">
+                        ·
+                      </span>
+                      <span className="text-[13px] font-medium text-[#161614]">
+                        {receipt.plot.name}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[11.5px] text-stone-500">
+                      {receipt.plot.zone}
+                      {typeof receipt.elevationM === "number" &&
+                      Number.isFinite(receipt.elevationM) &&
+                      receipt.elevationM > 0
+                        ? ` · +${Math.round(receipt.elevationM)}m ASL`
+                        : ` · ${receipt.plot.frontageM}m frontage`}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Valuation & Area Row */}
+                <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
+                  <p className="shrink-0 text-[10px] font-medium uppercase tracking-[0.16em] text-stone-500">
                     Valuation &amp; Area
                   </p>
-                  <p className="mt-1 font-display text-sm font-semibold text-slate-900">
-                    {currencyFormatter.format(receipt.plot.priceUsd)}
-                  </p>
-                  <p className="mt-1 text-xs text-slate-500">
-                    {numberFormatter.format(receipt.plot.areaSqm)} m² ·{" "}
-                    {currencyFormatter.format(receipt.plot.pricePerSqm)}/m²
+                  <p className="text-[13px] tabular-nums text-[#161614] sm:text-right">
+                    <span className="font-medium">
+                      {currencyFormatter.format(receipt.plot.priceUsd)}
+                    </span>
+                    <span className="mx-1.5 text-stone-400" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="text-stone-600">
+                      {numberFormatter.format(receipt.plot.areaSqm)} m² (
+                      {currencyFormatter.format(receipt.plot.pricePerSqm)}/m²)
+                    </span>
                   </p>
                 </div>
-              </div>
 
-              {/* Verified GPS + Nearest Surf Break + Google Maps Verification */}
-              <div className="mt-3 space-y-2 rounded-xl border border-slate-200/75 bg-white px-3.5 py-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                      Verified GPS · Pulau Karangmajat
+                {/* Verified GPS & Google Maps Verification Row */}
+                <div className="flex flex-col gap-2 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                  <div>
+                    <p className="text-[10px] font-medium uppercase tracking-[0.16em] text-stone-500">
+                      Verified GPS
                     </p>
-                    <p className="mt-0.5 flex items-center gap-1.5 font-mono text-xs font-medium text-slate-800">
-                      <Crosshair className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                      <span className="truncate">
-                        {formatDMS(
-                          receipt.plot.centerLatLon[0],
-                          receipt.plot.centerLatLon[1]
-                        )}
-                      </span>
+                    <p className="mt-0.5 whitespace-nowrap font-mono text-xs text-[#161614]">
+                      {formatDMS(
+                        receipt.plot.centerLatLon[0],
+                        receipt.plot.centerLatLon[1]
+                      )}
+                    </p>
+                    <p className="mt-0.5 text-[11.5px] text-stone-500">
+                      Nearest surf break: {receipt.plot.nearestSurfBreak}
                     </p>
                   </div>
                   <a
@@ -433,176 +504,129 @@ export function V3PlotInquiryModal({
                     )}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] font-semibold text-slate-800 transition-colors hover:border-slate-900 hover:bg-slate-900 hover:text-white"
+                    className="inline-flex w-fit shrink-0 items-center gap-1 whitespace-nowrap border-b border-stone-900/30 pb-0.5 text-xs font-medium text-[#161614] transition-colors hover:border-[#161614]"
                   >
-                    <span>Verify Location on Google Maps</span>
-                    <ExternalLink className="h-3 w-3" />
+                    <span>Verify on Google Maps</span>
+                    <ArrowUpRightGlyph className="h-3 w-3 shrink-0" />
                   </a>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 text-xs">
-                  <span className="inline-flex items-center gap-1.5 text-slate-500">
-                    <Waves className="h-3.5 w-3.5 shrink-0 text-sky-600" />
-                    <span>Nearest Surf Break</span>
-                  </span>
-                  <span className="font-medium text-slate-900">
-                    {receipt.plot.nearestSurfBreak}
-                  </span>
+                {/* Request Type Row */}
+                <div className="flex flex-col gap-1 py-3.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
+                  <p className="shrink-0 text-[10px] font-medium uppercase tracking-[0.16em] text-stone-500">
+                    Inquiry
+                  </p>
+                  <p className="text-[13px] font-medium text-[#161614] sm:text-right">
+                    {receipt.inquiryType}
+                  </p>
                 </div>
               </div>
 
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/60 bg-white/85 px-3.5 py-2 text-xs text-slate-600">
-                <span className="text-slate-400">Request Type</span>
-                <span className="font-medium text-slate-900">{receipt.inquiryType}</span>
+              <div className="mt-6 flex justify-end">
+                <button
+                  type="button"
+                  onClick={handleDone}
+                  className="w-full rounded-md bg-[#161614] px-6 py-2.5 text-xs font-medium tracking-[0.04em] text-[#F8F6F1] transition-colors hover:bg-[#2B2A26] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#161614]/40 sm:w-auto"
+                >
+                  Return to Pulau Karangmajat
+                </button>
               </div>
             </div>
-
-            <div className="mt-6 flex flex-col sm:flex-row sm:justify-end">
-              <Button
-                type="button"
-                size="lg"
-                onClick={handleDone}
-                className="w-full rounded-xl sm:w-auto sm:min-w-[210px]"
-              >
-                Done — Return to Island
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <form onSubmit={handleSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
-            {/* Header + Geospatial Parcel Context Banner */}
-            <div className="shrink-0 border-b border-slate-200/80 bg-slate-50/75 px-6 pb-4 pt-5">
-              <DialogHeader className="pr-8">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex shrink-0 whitespace-nowrap items-center rounded-full bg-slate-900 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-white">
-                    {plot.code}
-                  </span>
-                  <Badge className={cn("border", statusMeta.badgeClass)}>
-                    <span className={cn("h-1.5 w-1.5 rounded-full", statusMeta.dotClass)} />
-                    {statusMeta.label}
-                  </Badge>
-                  <span className="inline-flex items-center gap-1 text-xs text-slate-500">
-                    <MapPin className="h-3 w-3" />
-                    {plot.zone}
-                  </span>
-                </div>
-
-                <DialogTitle className="pt-2 font-display text-xl font-semibold tracking-tight text-slate-900">
-                  {plot.status === "reserved"
-                    ? `Priority Waitlist · ${plot.name}`
-                    : plot.status === "sold"
-                      ? `Inquire Similar Parcels · ${plot.name}`
-                      : `Private Inquiry · ${plot.name}`}
+          ) : (
+            <form
+              onSubmit={handleSubmit}
+              noValidate
+              className="px-5 py-6 sm:px-7 sm:py-7"
+            >
+              {/* Editorial Header */}
+              <DialogHeader className="space-y-0 pr-8">
+                <p className="text-[10px] font-medium uppercase tracking-[0.18em] text-stone-500">
+                  PULAU KARANGMAJAT · {STATUS_EYEBROW[plot.status]}
+                  {roundedElevation !== null ? ` · +${roundedElevation}M ASL` : ""}
+                </p>
+                <DialogTitle className="mt-1.5 font-[family-name:var(--font-editorial)] text-2xl font-medium leading-tight tracking-tight text-[#161614] sm:text-[26px]">
+                  {dialogTitleText}
                 </DialogTitle>
-                <DialogDescription className="text-xs leading-relaxed text-slate-500">
-                  {plot.status === "reserved"
-                    ? "This Pulau Karangmajat parcel is currently under a 14-day buyer due-diligence hold. Register for priority backup notification."
-                    : plot.status === "sold"
-                      ? "This elevated sanctuary is actively under construction via BuildView. Connect with our advisory desk for comparable available Karangmajat parcels."
-                      : "Connect directly with BuildView Pulau Karangmajat Estates for verified survey coordinates, PT PMA title briefings, or turnkey villa delivery."}
+                <DialogDescription className="mt-1.5 text-[13px] leading-relaxed text-stone-600">
+                  {dialogSubtitleText}
                 </DialogDescription>
               </DialogHeader>
 
-              {/* Real GPS Coordinates + Famous Mentawai Surf Break Strip */}
-              <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-white/95 px-3 py-2 text-[11px]">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
-                  <span className="inline-flex items-center gap-1.5 font-mono font-medium text-slate-800">
-                    <Crosshair className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                    <span>{plotGpsDms}</span>
+              {/* Compact 1-Line Hairline-Bordered Parcel Summary Bar */}
+              <div className="mt-5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-y border-stone-900/15 py-2.5 text-[11.5px] leading-none">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[#161614]">
+                  <span className="whitespace-nowrap font-mono text-[11px] font-medium tracking-wide">
+                    {plot.code}
                   </span>
-                  <span className="hidden h-3 w-px bg-slate-200 sm:inline-block" />
-                  <span className="inline-flex items-center gap-1.5 text-slate-600">
-                    <Waves className="h-3.5 w-3.5 shrink-0 text-sky-600" />
-                    <span className="truncate font-medium text-slate-800">
-                      {plot.nearestSurfBreak}
-                    </span>
+                  <span className="text-stone-400" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="whitespace-nowrap font-medium tabular-nums">
+                    {currencyFormatter.format(plot.priceUsd)}
+                  </span>
+                  <span className="text-stone-400" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="whitespace-nowrap tabular-nums text-stone-700">
+                    {numberFormatter.format(plot.areaSqm)} m²
+                  </span>
+                  <span className="text-stone-400 sm:hidden" aria-hidden="true">
+                    ·
+                  </span>
+                  <span
+                    className="hidden h-3 w-px bg-stone-900/15 sm:inline-block"
+                    aria-hidden="true"
+                  />
+                  <span className="whitespace-nowrap font-mono text-[11px] text-stone-600">
+                    {plotGpsDms}
                   </span>
                 </div>
+
                 <a
                   href={plotMapsUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex shrink-0 items-center gap-1 font-semibold text-slate-600 transition-colors hover:text-slate-900"
+                  className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] font-medium text-[#161614] underline decoration-stone-900/25 underline-offset-4 transition-colors hover:decoration-[#161614]"
                 >
-                  <span>Maps</span>
-                  <ExternalLink className="h-3 w-3" />
+                  <span>Google Maps</span>
+                  <ArrowUpRightGlyph className="h-3 w-3 shrink-0" />
                 </a>
               </div>
 
-              {/* Compact Parcel Metric Strip */}
-              <div className="mt-3 grid grid-cols-3 divide-x divide-slate-200/80 rounded-2xl border border-slate-200/80 bg-white py-2.5 text-center shadow-card">
-                <div className="px-2">
-                  <p className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
-                    Guide Price
-                  </p>
-                  <p className="mt-0.5 font-display text-sm font-semibold text-slate-900">
-                    {currencyFormatter.format(plot.priceUsd)}
-                  </p>
-                </div>
-                <div className="px-2">
-                  <p className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
-                    Land Area
-                  </p>
-                  <p className="mt-0.5 font-display text-sm font-semibold text-slate-900">
-                    {numberFormatter.format(plot.areaSqm)} m²
-                  </p>
-                </div>
-                <div className="px-2">
-                  <p className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
-                    {roundedElevation !== null ? "Real DEM Elev." : "Rate"}
-                  </p>
-                  <p className="mt-0.5 font-display text-sm font-semibold text-slate-900">
-                    {roundedElevation !== null
-                      ? `+${roundedElevation}m ASL`
-                      : `${currencyFormatter.format(plot.pricePerSqm)}/m²`}
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {/* Scrollable Form Body */}
-            <div className="flex-1 space-y-4 overflow-y-auto px-6 py-4">
-              {/* Inquiry Type Pills */}
-              <div className="space-y-2">
-                <Label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              {/* Inquiry Type Selector — Flat Hairline Radio Rows, Pure Typography */}
+              <div className="mt-5 space-y-2">
+                <p id="v3-inquiry-type-label" className={LABEL_CLASS}>
                   Inquiry Type
-                </Label>
-                <div className="grid gap-2 sm:grid-cols-3">
-                  {options.map((option) => {
-                    const Icon = option.icon;
+                </p>
+                <div
+                  role="radiogroup"
+                  aria-labelledby="v3-inquiry-type-label"
+                  className="grid grid-cols-1 gap-2 sm:grid-cols-3"
+                >
+                  {options.map((option, index) => {
                     const active = selectedInquiry === option.label;
                     return (
                       <button
                         key={option.id}
                         type="button"
+                        role="radio"
+                        aria-checked={active}
                         onClick={() => setSelectedInquiry(option.label)}
+                        onKeyDown={(e) => handleRadioKeyDown(e, index)}
                         className={cn(
-                          "group flex flex-col items-start rounded-xl border p-3 text-left transition-all",
+                          "flex flex-col items-start rounded-md border px-3.5 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#161614]/35 sm:py-3",
                           active
-                            ? "border-slate-900 bg-slate-900 text-white shadow-sm"
-                            : "border-slate-200/90 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
+                            ? "border-[#161614] bg-[#161614] text-[#F8F6F1]"
+                            : "border-stone-900/15 bg-white/60 text-[#161614] hover:border-stone-900/35 hover:bg-white"
                         )}
                       >
-                        <div className="flex w-full items-center justify-between gap-2">
-                          <Icon
-                            className={cn(
-                              "h-4 w-4 shrink-0",
-                              active
-                                ? "text-emerald-400"
-                                : "text-slate-400 group-hover:text-slate-600"
-                            )}
-                          />
-                          {active && (
-                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                          )}
-                        </div>
-                        <span className="mt-2 text-xs font-semibold leading-tight">
+                        <span className="text-[12.5px] font-medium leading-snug tracking-tight">
                           {option.label}
                         </span>
                         <span
                           className={cn(
-                            "mt-0.5 text-[10px] leading-snug",
-                            active ? "text-slate-300" : "text-slate-400"
+                            "mt-1 text-[11px] leading-snug",
+                            active ? "text-[#F8F6F1]/70" : "text-stone-500"
                           )}
                         >
                           {option.sublabel}
@@ -613,136 +637,142 @@ export function V3PlotInquiryModal({
                 </div>
               </div>
 
-              {/* Buyer Contact Fields */}
-              <div className="grid gap-3.5 sm:grid-cols-2">
+              {/* Clean Iconless Buyer Contact Form */}
+              <div className="mt-5 space-y-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="v3-inquiry-full-name" className={LABEL_CLASS}>
+                      FULL NAME <span className="text-stone-400">*</span>
+                    </Label>
+                    <Input
+                      id="v3-inquiry-full-name"
+                      value={fullName}
+                      onChange={(e) => {
+                        setFullName(e.target.value);
+                        if (errors.fullName) {
+                          setErrors((prev) => ({ ...prev, fullName: undefined }));
+                        }
+                      }}
+                      placeholder="Henrik Lindqvist"
+                      autoComplete="name"
+                      aria-invalid={Boolean(errors.fullName)}
+                      className={cn(
+                        INPUT_CLASS,
+                        errors.fullName && INPUT_ERROR_CLASS
+                      )}
+                    />
+                    {errors.fullName && (
+                      <p className="text-[11px] text-[#A33B2E]">
+                        {errors.fullName}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="v3-inquiry-email" className={LABEL_CLASS}>
+                      EMAIL ADDRESS <span className="text-stone-400">*</span>
+                    </Label>
+                    <Input
+                      id="v3-inquiry-email"
+                      type="email"
+                      value={email}
+                      onChange={(e) => {
+                        setEmail(e.target.value);
+                        if (errors.email) {
+                          setErrors((prev) => ({ ...prev, email: undefined }));
+                        }
+                      }}
+                      placeholder="henrik@privateoffice.com"
+                      autoComplete="email"
+                      aria-invalid={Boolean(errors.email)}
+                      className={cn(
+                        INPUT_CLASS,
+                        errors.email && INPUT_ERROR_CLASS
+                      )}
+                    />
+                    {errors.email && (
+                      <p className="text-[11px] text-[#A33B2E]">{errors.email}</p>
+                    )}
+                  </div>
+                </div>
+
                 <div className="space-y-1.5">
-                  <Label htmlFor="v3-inquiry-full-name" className="flex items-center gap-1.5">
-                    <User className="h-3.5 w-3.5 text-slate-400" />
-                    Full Name <span className="text-rose-500">*</span>
+                  <Label
+                    htmlFor="v3-inquiry-phone"
+                    className={cn(LABEL_CLASS, "flex items-center justify-between")}
+                  >
+                    <span>WHATSAPP OR TELEPHONE</span>
+                    <span className="text-[10px] font-normal tracking-[0.14em] text-stone-400">
+                      OPTIONAL
+                    </span>
                   </Label>
                   <Input
-                    id="v3-inquiry-full-name"
-                    value={fullName}
+                    id="v3-inquiry-phone"
+                    type="tel"
+                    value={phone}
                     onChange={(e) => {
-                      setFullName(e.target.value);
-                      if (errors.fullName) {
-                        setErrors((prev) => ({ ...prev, fullName: undefined }));
+                      setPhone(e.target.value);
+                      if (errors.phone) {
+                        setErrors((prev) => ({ ...prev, phone: undefined }));
                       }
                     }}
-                    placeholder="Henrik Lindqvist"
-                    autoComplete="name"
-                    aria-invalid={Boolean(errors.fullName)}
-                    className={cn(
-                      "h-10 rounded-xl",
-                      errors.fullName && "border-rose-400 focus-visible:ring-rose-500/20"
-                    )}
+                    placeholder="+65 9123 4567"
+                    autoComplete="tel"
+                    aria-invalid={Boolean(errors.phone)}
+                    className={cn(INPUT_CLASS, errors.phone && INPUT_ERROR_CLASS)}
                   />
-                  {errors.fullName && (
-                    <p className="text-[11px] font-medium text-rose-600">{errors.fullName}</p>
+                  {errors.phone && (
+                    <p className="text-[11px] text-[#A33B2E]">{errors.phone}</p>
                   )}
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="v3-inquiry-email" className="flex items-center gap-1.5">
-                    <Mail className="h-3.5 w-3.5 text-slate-400" />
-                    Email Address <span className="text-rose-500">*</span>
+                  <Label
+                    htmlFor="v3-inquiry-notes"
+                    className={cn(LABEL_CLASS, "flex items-center justify-between")}
+                  >
+                    <span>NOTES &amp; TIMELINE</span>
+                    <span className="text-[10px] font-normal tracking-[0.14em] text-stone-400">
+                      OPTIONAL
+                    </span>
                   </Label>
-                  <Input
-                    id="v3-inquiry-email"
-                    type="email"
-                    value={email}
-                    onChange={(e) => {
-                      setEmail(e.target.value);
-                      if (errors.email) {
-                        setErrors((prev) => ({ ...prev, email: undefined }));
-                      }
-                    }}
-                    placeholder="henrik@privateoffice.com"
-                    autoComplete="email"
-                    aria-invalid={Boolean(errors.email)}
-                    className={cn(
-                      "h-10 rounded-xl",
-                      errors.email && "border-rose-400 focus-visible:ring-rose-500/20"
-                    )}
+                  <Textarea
+                    id="v3-inquiry-notes"
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="Preferred inspection dates from Padang, PT PMA title questions, or architectural brief..."
+                    className="min-h-[80px] resize-none rounded-md border-stone-900/15 bg-white px-3 py-2.5 text-base text-[#161614] shadow-none placeholder:text-stone-400 focus-visible:border-[#161614]/55 focus-visible:ring-1 focus-visible:ring-[#161614]/15 sm:text-[13.5px]"
                   />
-                  {errors.email && (
-                    <p className="text-[11px] font-medium text-rose-600">{errors.email}</p>
-                  )}
                 </div>
               </div>
 
-              <div className="space-y-1.5">
-                <Label htmlFor="v3-inquiry-phone" className="flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1.5">
-                    <Phone className="h-3.5 w-3.5 text-slate-400" />
-                    WhatsApp / Phone
-                  </span>
-                  <span className="text-[10px] font-normal text-slate-400">Optional</span>
-                </Label>
-                <Input
-                  id="v3-inquiry-phone"
-                  type="tel"
-                  value={phone}
-                  onChange={(e) => {
-                    setPhone(e.target.value);
-                    if (errors.phone) {
-                      setErrors((prev) => ({ ...prev, phone: undefined }));
-                    }
-                  }}
-                  placeholder="+65 9123 4567"
-                  autoComplete="tel"
-                  aria-invalid={Boolean(errors.phone)}
-                  className={cn(
-                    "h-10 rounded-xl",
-                    errors.phone && "border-rose-400 focus-visible:ring-rose-500/20"
-                  )}
-                />
-                {errors.phone && (
-                  <p className="text-[11px] font-medium text-rose-600">{errors.phone}</p>
-                )}
+              {/* Inline Editorial Footer (part of single scrollable flow) */}
+              <div className="mt-6 flex flex-col-reverse gap-3 border-t border-stone-900/15 pt-5 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-[11px] text-stone-500">
+                  Direct Karangmajat desk · Confidential &amp; non-binding
+                </p>
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenChange(false)}
+                    disabled={isSubmitting}
+                    className="rounded-md px-3.5 py-2.5 text-xs font-medium text-stone-600 transition-colors hover:bg-stone-900/[0.05] hover:text-[#161614] disabled:pointer-events-none disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSubmitting}
+                    className="rounded-md bg-[#161614] px-5 py-2.5 text-xs font-medium tracking-[0.04em] text-[#F8F6F1] transition-colors hover:bg-[#2B2A26] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#161614]/40 disabled:pointer-events-none disabled:opacity-50"
+                  >
+                    {isSubmitting ? "Registering..." : submitLabel}
+                  </button>
+                </div>
               </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="v3-inquiry-notes" className="flex items-center justify-between">
-                  <span>Preferred Timeline &amp; Notes</span>
-                  <span className="text-[10px] font-normal text-slate-400">Optional</span>
-                </Label>
-                <Textarea
-                  id="v3-inquiry-notes"
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Share preferred inspection dates from Padang, PT PMA ownership questions, or villa bedroom & surf-storage brief..."
-                  className="min-h-[78px] resize-none rounded-xl"
-                />
-              </div>
-            </div>
-
-            <DialogFooter className="shrink-0 border-t border-slate-200/80 bg-slate-50/75 px-6 py-4 pt-4 sm:items-center sm:justify-between">
-              <p className="text-[11px] text-slate-400">
-                Direct Karangmajat desk · Confidential &amp; non-binding
-              </p>
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() => handleOpenChange(false)}
-                  disabled={isSubmitting}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  size="lg"
-                  disabled={isSubmitting}
-                  className="rounded-xl px-5"
-                >
-                  {isSubmitting ? "Submitting..." : "Submit Private Inquiry"}
-                </Button>
-              </div>
-            </DialogFooter>
-          </form>
-        )}
-      </DialogContent>
-    </Dialog>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

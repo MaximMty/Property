@@ -8,11 +8,10 @@ import {
   latLonToWorldXZ,
   type RealTerrainField,
 } from "@/lib/mentawai-v3/geo";
-import {
-  V3_STATUS_STYLE,
-  type MentawaiSurfBreak,
-  type RealMentawaiPlot,
-  type V3PlotStatus,
+import type {
+  MentawaiSurfBreak,
+  RealMentawaiPlot,
+  V3PlotStatus,
 } from "@/lib/mentawai-v3/plots";
 
 export interface RealPlotOverlaysProps {
@@ -31,66 +30,32 @@ export interface RealPlotOverlaysProps {
 const noopRaycast: THREE.Object3D["raycast"] = () => {};
 
 // ---------------------------------------------------------------------------
-// Astra 6.3-Inspired Holographic Light-Curtain Perimeter Shaders
+// Quiet Natural Editorial Cartography Palette (Aman / Architectural Survey)
 // ---------------------------------------------------------------------------
-const LIGHT_CURTAIN_VERTEX_SHADER = /* glsl */ `
-  varying vec2 vUv;
-
-  void main() {
-    vUv = uv;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+const CARTOGRAPHY_STATUS: Record<
+  V3PlotStatus,
+  {
+    washHex: string;
+    lineHex: string;
+    dotClass: string;
   }
-`;
-
-const LIGHT_CURTAIN_FRAGMENT_SHADER = /* glsl */ `
-  uniform vec3 uColor;
-  uniform vec3 uGlowColor;
-  uniform float uTime;
-  uniform float uIntensity;
-  uniform float uActive;
-
-  varying vec2 vUv;
-
-  void main() {
-    // 1. Razor-sharp glowing laser footprint right where the curtain meets terrain
-    float baseLaser = exp(-vUv.y * 24.0);
-    float innerCore = exp(-vUv.y * 6.5);
-
-    // 2. Smooth architectural vertical fade strictly reaching 0.0 at top edge
-    float topFade = smoothstep(1.0, 0.68, vUv.y);
-    float curtain = pow(1.0 - vUv.y, 2.3) * topFade;
-
-    // 3. Subtle horizontal architectural scanlines & rising shimmer pulse on hover/selection
-    float fineScan = 0.92 + 0.08 * sin(vUv.y * 46.0 - uTime * 2.2);
-    float lateralShimmer = 0.93 + 0.07 * sin(vUv.x * 0.72 - uTime * 1.45);
-    float wavePos = fract(uTime * 0.36);
-    float risePulse = exp(-pow((vUv.y - wavePos) * 7.2, 2.0)) * topFade * (1.0 - vUv.y * 0.55);
-
-    float energy =
-      curtain * 0.34 * fineScan * lateralShimmer +
-      innerCore * 0.30 +
-      baseLaser * (0.68 + 0.38 * uActive) +
-      risePulse * (0.04 + 0.38 * uActive);
-
-    // Blend status color toward luminous highlight and crisp white along laser base
-    vec3 col = mix(uColor, uGlowColor, clamp(innerCore * 0.55 + uActive * 0.28, 0.0, 1.0));
-    col = mix(col, vec3(1.0), baseLaser * (0.28 + 0.52 * uActive));
-
-    float alpha = clamp(energy * uIntensity * topFade, 0.0, 1.0);
-    if (alpha < 0.002) discard;
-
-    gl_FragColor = vec4(col, alpha);
-  }
-`;
-
-interface RibbonUniforms {
-  [uniform: string]: THREE.IUniform<unknown>;
-  uColor: THREE.IUniform<THREE.Color>;
-  uGlowColor: THREE.IUniform<THREE.Color>;
-  uTime: THREE.IUniform<number>;
-  uIntensity: THREE.IUniform<number>;
-  uActive: THREE.IUniform<number>;
-}
+> = {
+  available: {
+    washHex: "#1F6E4A",
+    lineHex: "#1F6E4A",
+    dotClass: "bg-[#1F6E4A]",
+  },
+  reserved: {
+    washHex: "#B47B2B",
+    lineHex: "#B47B2B",
+    dotClass: "bg-[#B47B2B]",
+  },
+  sold: {
+    washHex: "#78716C",
+    lineHex: "#78716C",
+    dotClass: "bg-[#78716C]",
+  },
+};
 
 // ---------------------------------------------------------------------------
 // Terrain-Conforming Parcel Geometry Builders
@@ -140,7 +105,10 @@ function buildTerrainConformingParcelGeometry(
       const y = terrainField.sampleWorldY(x, z) + yOffset;
       positions.push(x, y, z);
       const angle = (i / n) * Math.PI * 2;
-      uvs.push(0.5 + 0.5 * frac * Math.cos(angle), 0.5 + 0.5 * frac * Math.sin(angle));
+      uvs.push(
+        0.5 + 0.5 * frac * Math.cos(angle),
+        0.5 + 0.5 * frac * Math.sin(angle)
+      );
     }
   }
 
@@ -163,68 +131,10 @@ function buildTerrainConformingParcelGeometry(
   }
 
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-  return geometry;
-}
-
-function buildPerimeterRibbonGeometry(
-  polygonXZ: Array<[number, number]>,
-  terrainField: RealTerrainField,
-  baseYOffset = 0.12,
-  wallHeight = 1.6,
-  subdivisionsPerEdge = 10
-): THREE.BufferGeometry {
-  const perimeterPts: Array<[number, number]> = [];
-  for (let i = 0; i < polygonXZ.length; i++) {
-    const a = polygonXZ[i];
-    const b = polygonXZ[(i + 1) % polygonXZ.length];
-    for (let s = 0; s < subdivisionsPerEdge; s++) {
-      const t = s / subdivisionsPerEdge;
-      perimeterPts.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
-    }
-  }
-  if (perimeterPts.length > 0) {
-    perimeterPts.push(perimeterPts[0]);
-  }
-
-  const positions: number[] = [];
-  const uvs: number[] = [];
-  const indices: number[] = [];
-
-  let cumulativeArc = 0;
-  for (let i = 0; i < perimeterPts.length; i++) {
-    const [x, z] = perimeterPts[i];
-    if (i > 0) {
-      const [px, pz] = perimeterPts[i - 1];
-      cumulativeArc += Math.hypot(x - px, z - pz);
-    }
-    const groundY = terrainField.sampleWorldY(x, z);
-    const bottomY = groundY + baseYOffset;
-    const topY = groundY + wallHeight;
-
-    // Bottom vertex (uv.y = 0)
-    positions.push(x, bottomY, z);
-    uvs.push(cumulativeArc, 0);
-
-    // Top vertex (uv.y = 1)
-    positions.push(x, topY, z);
-    uvs.push(cumulativeArc, 1);
-  }
-
-  const segCount = perimeterPts.length - 1;
-  for (let i = 0; i < segCount; i++) {
-    const b0 = i * 2;
-    const t0 = b0 + 1;
-    const b1 = (i + 1) * 2;
-    const t1 = b1 + 1;
-    indices.push(b0, b1, t1, b0, t1, t0);
-  }
-
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute(
+    "position",
+    new THREE.Float32BufferAttribute(positions, 3)
+  );
   geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
@@ -267,16 +177,15 @@ function formatShortSurfBreakName(name: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// Shared Reusable Survey-Pin Geometries (Disposed Cleanly by Parent)
+// Shared Reusable Architectural Survey Stake Geometries
 // ---------------------------------------------------------------------------
-interface SharedPinGeometries {
+interface SharedStakeGeometries {
   rod: THREE.CylinderGeometry;
-  cap: THREE.OctahedronGeometry;
-  collar: THREE.RingGeometry;
+  cap: THREE.SphereGeometry;
 }
 
 // ---------------------------------------------------------------------------
-// Single Real Mentawai Holographic Plot Parcel
+// Single Real Mentawai Architectural Survey Parcel
 // ---------------------------------------------------------------------------
 interface SingleRealPlotParcelProps {
   plot: RealMentawaiPlot;
@@ -286,7 +195,7 @@ interface SingleRealPlotParcelProps {
   isHovered: boolean;
   isDimmed: boolean;
   anySelected: boolean;
-  pinGeometries: SharedPinGeometries;
+  stakeGeometries: SharedStakeGeometries;
   onHover: (id: string | null) => void;
   onSelect: (id: string) => void;
 }
@@ -299,103 +208,63 @@ function SingleRealPlotParcel({
   isHovered,
   isDimmed,
   anySelected,
-  pinGeometries,
+  stakeGeometries,
   onHover,
   onSelect,
 }: SingleRealPlotParcelProps) {
   const fillMatRef = React.useRef<THREE.MeshBasicMaterial>(null);
-  const capRefs = React.useRef<Array<THREE.Mesh | null>>([]);
   const isPointerInsideRef = React.useRef(false);
 
-  const style = V3_STATUS_STYLE[plot.status];
+  const palette = CARTOGRAPHY_STATUS[plot.status];
 
-  // Rebuild all terrain-conforming geometries cleanly whenever real DEM loads (terrainVersion)
-  const {
-    fillGeometry,
-    ribbonGeometry,
-    borderPoints,
-    cornerPositions,
-    labelPosition,
-  } = React.useMemo(() => {
-    void terrainVersion;
+  // Rebuild terrain-conforming geometries cleanly whenever real DEM updates
+  const { fillGeometry, borderPoints, cornerPositions, labelPosition } =
+    React.useMemo(() => {
+      void terrainVersion;
 
-    const polygonXZ = plot.polygonLatLon.map(([lat, lon]) =>
-      latLonToWorldXZ(lat, lon)
-    );
-    const [centerX, centerZ] = latLonToWorldXZ(
-      plot.centerLatLon[0],
-      plot.centerLatLon[1]
-    );
-    const centerY = terrainField.sampleWorldY(centerX, centerZ);
+      const polygonXZ = plot.polygonLatLon.map(([lat, lon]) =>
+        latLonToWorldXZ(lat, lon)
+      );
+      const [centerX, centerZ] = latLonToWorldXZ(
+        plot.centerLatLon[0],
+        plot.centerLatLon[1]
+      );
+      const centerY = terrainField.sampleWorldY(centerX, centerZ);
 
-    const fillGeo = buildTerrainConformingParcelGeometry(
-      polygonXZ,
-      terrainField,
-      0.14
-    );
-    const ribbonGeo = buildPerimeterRibbonGeometry(
-      polygonXZ,
-      terrainField,
-      0.12,
-      1.6,
-      10
-    );
-    const linePts = buildTerrainPerimeterLinePoints(
-      polygonXZ,
-      terrainField,
-      0.22,
-      12
-    );
-    const corners = polygonXZ.map<[number, number, number]>(([x, z]) => [
-      x,
-      terrainField.sampleWorldY(x, z) + 0.12,
-      z,
-    ]);
+      const fillGeo = buildTerrainConformingParcelGeometry(
+        polygonXZ,
+        terrainField,
+        0.14
+      );
+      const linePts = buildTerrainPerimeterLinePoints(
+        polygonXZ,
+        terrainField,
+        0.22,
+        12
+      );
+      const corners = polygonXZ.map<[number, number, number]>(([x, z]) => [
+        x,
+        terrainField.sampleWorldY(x, z) + 0.1,
+        z,
+      ]);
 
-    return {
-      fillGeometry: fillGeo,
-      ribbonGeometry: ribbonGeo,
-      borderPoints: linePts,
-      cornerPositions: corners,
-      labelPosition: [centerX, centerY + 2.8, centerZ] as [number, number, number],
-    };
-  }, [plot, terrainField, terrainVersion]);
+      return {
+        fillGeometry: fillGeo,
+        borderPoints: linePts,
+        cornerPositions: corners,
+        labelPosition: [centerX, centerY + 2.5, centerZ] as [
+          number,
+          number,
+          number,
+        ],
+      };
+    }, [plot, terrainField, terrainVersion]);
 
   React.useEffect(() => {
     return () => {
       fillGeometry.dispose();
-      ribbonGeometry.dispose();
     };
-  }, [fillGeometry, ribbonGeometry]);
-
-  // Custom Astra-style vertical-fade light-curtain ShaderMaterial
-  const ribbonShader = React.useMemo(() => {
-    const uniforms: RibbonUniforms = {
-      uColor: { value: new THREE.Color(style.hex) },
-      uGlowColor: { value: new THREE.Color(style.glowHex) },
-      uTime: { value: 0 },
-      uIntensity: { value: 0.48 },
-      uActive: { value: 0 },
-    };
-
-    const material = new THREE.ShaderMaterial({
-      uniforms,
-      vertexShader: LIGHT_CURTAIN_VERTEX_SHADER,
-      fragmentShader: LIGHT_CURTAIN_FRAGMENT_SHADER,
-      transparent: true,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-    });
-
-    return { material, uniforms };
-  }, [style.hex, style.glowHex]);
-
-  React.useEffect(() => {
-    return () => {
-      ribbonShader.material.dispose();
-    };
-  }, [ribbonShader]);
+  }, [fillGeometry]);
 
   // Ensure cursor never stays stuck if component unmounts while hovered
   React.useEffect(() => {
@@ -407,64 +276,30 @@ function SingleRealPlotParcel({
     };
   }, []);
 
-  // Smooth architectural feedback transitions in useFrame
-  useFrame((state, rawDelta) => {
-    const dt = Math.min(rawDelta, 0.05);
-    const t = state.clock.elapsedTime;
-    const ease = 1 - Math.exp(-dt * 8.5);
-
-    // 1. Subtle terrain-conforming parcel fill opacity
+  // Quiet, steady opacity transition on terrain wash (zero pulsing or shimmer)
+  useFrame((_, rawDelta) => {
     const fillMat = fillMatRef.current;
-    if (fillMat) {
-      let targetFillOpacity = 0.14;
-      if (isDimmed) {
-        targetFillOpacity = 0.02;
-      } else if (isSelected) {
-        targetFillOpacity = 0.09;
-      } else if (isHovered) {
-        targetFillOpacity = 0.34 + Math.sin(t * 3.4) * 0.015;
-      } else if (anySelected) {
-        targetFillOpacity = 0.055;
-      }
-      fillMat.opacity = THREE.MathUtils.lerp(fillMat.opacity, targetFillOpacity, ease);
-    }
+    if (!fillMat) return;
 
-    // 2. Astra rising vertical light-curtain shader uniforms
-    const { uniforms } = ribbonShader;
-    uniforms.uTime.value = t;
+    const dt = Math.min(rawDelta, 0.05);
+    const ease = 1 - Math.exp(-dt * 9.0);
 
-    let targetRibbonIntensity = 0.52;
+    let targetFillOpacity = 0.11;
     if (isDimmed) {
-      targetRibbonIntensity = 0.07;
-    } else if (isHovered) {
-      targetRibbonIntensity = 1.02;
+      targetFillOpacity = 0.02;
     } else if (isSelected) {
-      targetRibbonIntensity = 0.84;
+      targetFillOpacity = 0.09;
+    } else if (isHovered) {
+      targetFillOpacity = 0.26;
     } else if (anySelected) {
-      targetRibbonIntensity = 0.2;
+      targetFillOpacity = 0.045;
     }
 
-    const targetActive = !isDimmed && (isHovered || isSelected) ? 1.0 : 0.0;
-    uniforms.uIntensity.value = THREE.MathUtils.lerp(
-      uniforms.uIntensity.value,
-      targetRibbonIntensity,
+    fillMat.opacity = THREE.MathUtils.lerp(
+      fillMat.opacity,
+      targetFillOpacity,
       ease
     );
-    uniforms.uActive.value = THREE.MathUtils.lerp(
-      uniforms.uActive.value,
-      targetActive,
-      ease
-    );
-
-    // 3. Subtle corner survey beacon shimmer
-    const isBeaconActive = isHovered || isSelected;
-    const capScale = isBeaconActive ? 1.12 + Math.sin(t * 3.0) * 0.12 : 0.85;
-    for (let i = 0; i < capRefs.current.length; i++) {
-      const cap = capRefs.current[i];
-      if (!cap) continue;
-      cap.scale.setScalar(capScale);
-      cap.rotation.y = t * (isBeaconActive ? 1.4 : 0.45) + i * 0.8;
-    }
   });
 
   const handlePointerOver = (e: ThreeEvent<PointerEvent>) => {
@@ -490,25 +325,26 @@ function SingleRealPlotParcel({
   };
 
   const isHighlighted = isHovered || isSelected;
-  const borderColor = isHighlighted ? "#FFFFFF" : style.hex;
+  const borderColor = isHighlighted ? "#FAF8F4" : palette.lineHex;
   const borderOpacity = isDimmed
     ? 0.14
     : isHighlighted
-      ? 0.96
+      ? 0.94
       : anySelected
-        ? 0.42
-        : 0.82;
-  const lineWidth = isSelected ? 2.6 : isHovered ? 2.5 : 1.6;
-  const showSurveyPins = !isDimmed && (isHighlighted || !anySelected);
+        ? 0.36
+        : 0.78;
+  const lineWidth = isSelected ? 2.6 : isHovered ? 2.2 : 1.5;
+  const showSurveyStakes = !isDimmed && (isHighlighted || !anySelected);
 
-  // Hide floating <Html> pin when selected (unobstructed 360° beach & villa view) or dimmed
-  const showFloatingPin = !isDimmed && !isSelected && (!anySelected || isHovered);
+  // Strictly hidden when selected (unobstructed beach & canopy view) or dimmed
+  const showFloatingTag =
+    !isDimmed && !isSelected && (!anySelected || isHovered);
 
   const formattedPrice = formatCompactUsd(plot.priceUsd);
 
   return (
     <group name={`real-parcel-${plot.id}`}>
-      {/* 1. Subtle Terrain-Conforming Interactive Parcel Fill */}
+      {/* 1. Subtle Terrain-Conforming Natural Land Wash */}
       <mesh
         geometry={fillGeometry}
         onPointerOver={handlePointerOver}
@@ -518,9 +354,9 @@ function SingleRealPlotParcel({
       >
         <meshBasicMaterial
           ref={fillMatRef}
-          color={isHighlighted ? style.glowHex : style.hex}
+          color={palette.washHex}
           transparent
-          opacity={0.14}
+          opacity={0.11}
           depthWrite={false}
           side={THREE.DoubleSide}
           polygonOffset
@@ -529,15 +365,7 @@ function SingleRealPlotParcel({
         />
       </mesh>
 
-      {/* 2. Astra-Style Rising Vertical Light-Curtain Perimeter Ribbon */}
-      <mesh
-        geometry={ribbonGeometry}
-        material={ribbonShader.material}
-        raycast={noopRaycast}
-        renderOrder={4}
-      />
-
-      {/* 3. Precision Luminous Terrain-Hugging Perimeter Line */}
+      {/* 2. Crisp Hairline Terrain-Conforming Boundary Line */}
       <Line
         points={borderPoints}
         color={borderColor}
@@ -546,66 +374,41 @@ function SingleRealPlotParcel({
         opacity={borderOpacity}
       />
 
-      {/* 3b. Sleek Slender Glowing Corner Survey Pins */}
-      {showSurveyPins &&
+      {/* 3. Minimalist Static Corner Architectural Survey Stakes */}
+      {showSurveyStakes &&
         cornerPositions.map((pos, idx) => (
           <group key={idx} position={pos}>
-            {/* Subtle ground survey collar */}
             <mesh
-              geometry={pinGeometries.collar}
-              rotation={[-Math.PI / 2, 0, 0]}
-              position={[0, 0.05, 0]}
-              raycast={noopRaycast}
-              renderOrder={3}
-            >
-              <meshBasicMaterial
-                color={isHighlighted ? "#FFFFFF" : style.glowHex}
-                transparent
-                opacity={isHighlighted ? 0.82 : 0.45}
-                depthWrite={false}
-                side={THREE.DoubleSide}
-              />
-            </mesh>
-
-            {/* Slender architectural titanium survey pin rod */}
-            <mesh
-              geometry={pinGeometries.rod}
-              position={[0, 0.62, 0]}
+              geometry={stakeGeometries.rod}
+              position={[0, 0.5, 0]}
               raycast={noopRaycast}
             >
               <meshStandardMaterial
-                color="#F8FAFC"
-                emissive={isHighlighted ? style.glowHex : style.hex}
-                emissiveIntensity={isHighlighted ? 1.15 : 0.45}
-                roughness={0.25}
-                metalness={0.5}
+                color="#F4F1EA"
+                roughness={0.88}
+                metalness={0.04}
               />
             </mesh>
-
-            {/* Precision luminous diamond survey beacon cap */}
             <mesh
-              ref={(el) => {
-                capRefs.current[idx] = el;
-              }}
-              geometry={pinGeometries.cap}
-              position={[0, 1.32, 0]}
+              geometry={stakeGeometries.cap}
+              position={[0, 1.04, 0]}
               raycast={noopRaycast}
             >
-              <meshBasicMaterial
-                color={isHighlighted ? "#FFFFFF" : style.glowHex}
-                transparent
-                opacity={isHighlighted ? 0.98 : 0.88}
+              <meshStandardMaterial
+                color={isHighlighted ? "#FAF8F4" : "#EAE5DA"}
+                roughness={0.82}
+                metalness={0.04}
               />
             </mesh>
           </group>
         ))}
 
-      {/* 4. Floating Luxury Glassmorphic Plot Pin */}
-      {showFloatingPin && (
+      {/* 4. Refined Warm-Ivory Editorial Floating Plot Tag */}
+      {showFloatingTag && (
         <Html
           position={labelPosition}
           center
-          zIndexRange={[20, 0]}
+          zIndexRange={[10, 0]}
           style={{ pointerEvents: "auto" }}
         >
           <div className="flex flex-col items-center">
@@ -617,38 +420,24 @@ function SingleRealPlotParcel({
                 ev.stopPropagation();
                 onSelect(plot.id);
               }}
-              className={`group flex items-center gap-2 whitespace-nowrap rounded-full border px-2.5 py-1 text-left transition-all duration-200 ${
+              className={`flex items-center gap-1.5 whitespace-nowrap rounded-md border px-2 py-0.5 text-left backdrop-blur-sm transition-colors duration-150 ${
                 isHovered
-                  ? "scale-105 border-white bg-white/95 text-slate-950 shadow-[0_12px_32px_rgba(0,0,0,0.45)] ring-1 ring-white/80"
-                  : "border-white/20 bg-slate-950/75 text-white shadow-[0_8px_24px_rgba(0,0,0,0.42)] backdrop-blur-md hover:border-white/50 hover:bg-slate-950/90"
+                  ? "border-stone-900/35 bg-[#FAF8F4] text-[#161614] shadow-md"
+                  : "border-stone-900/20 bg-[#F8F6F1]/[0.94] text-[#161614] shadow-sm hover:border-stone-900/35 hover:bg-[#FAF8F4]"
               }`}
             >
               <span
-                className={`h-2 w-2 shrink-0 rounded-full ring-1 ring-white/35 ${style.dotClass} ${
-                  plot.status === "available"
-                    ? "shadow-[0_0_8px_rgba(52,211,153,0.85)]"
-                    : ""
-                }`}
+                className={`h-1.5 w-1.5 shrink-0 rounded-full ${palette.dotClass}`}
               />
-              <span className="font-display text-[11px] font-semibold tracking-tight">
-                {plot.code}
-              </span>
-              <span
-                className={`text-[11px] font-medium tabular-nums ${
-                  isHovered ? "text-slate-600" : "text-slate-300"
-                }`}
-              >
+              <span className="text-[11px] font-medium tracking-[0.01em] text-[#161614] tabular-nums">
                 {isHovered
-                  ? `${plot.areaSqm.toLocaleString("en-US")} m² · ${formattedPrice}`
-                  : formattedPrice}
+                  ? `${plot.code} · ${plot.areaSqm.toLocaleString("en-US")} m² · ${formattedPrice}`
+                  : `${plot.code} · ${formattedPrice}`}
               </span>
             </button>
-            {/* Delicate hairline architectural leader stem */}
             <div
-              className={`h-2.5 w-px transition-opacity duration-200 ${
-                isHovered
-                  ? "bg-gradient-to-b from-white to-transparent opacity-95"
-                  : "bg-gradient-to-b from-white/55 to-transparent opacity-70"
+              className={`h-2 w-px transition-opacity duration-150 ${
+                isHovered ? "bg-[#FAF8F4]/90" : "bg-[#FAF8F4]/55"
               }`}
             />
           </div>
@@ -659,31 +448,22 @@ function SingleRealPlotParcel({
 }
 
 // ---------------------------------------------------------------------------
-// Real Mentawai Surf Break Ocean Beacon
+// Calm Editorial Mentawai Surf Break Marker (Static, No Pulsing)
 // ---------------------------------------------------------------------------
-interface SurfBreakBeaconProps {
+interface SurfBreakMarkerProps {
   surfBreak: MentawaiSurfBreak;
-  index: number;
   anyPlotSelected: boolean;
   ringGeometry: THREE.RingGeometry;
-  coreRingGeometry: THREE.RingGeometry;
 }
 
-function SurfBreakBeacon({
+function SurfBreakMarker({
   surfBreak,
-  index,
   anyPlotSelected,
   ringGeometry,
-  coreRingGeometry,
-}: SurfBreakBeaconProps) {
-  const outerRingARef = React.useRef<THREE.Mesh>(null);
-  const outerRingBRef = React.useRef<THREE.Mesh>(null);
-  const matARef = React.useRef<THREE.MeshBasicMaterial>(null);
-  const matBRef = React.useRef<THREE.MeshBasicMaterial>(null);
-
+}: SurfBreakMarkerProps) {
   const worldPos = React.useMemo<[number, number, number]>(() => {
     const [x, z] = latLonToWorldXZ(surfBreak.latLon[0], surfBreak.latLon[1]);
-    return [x, 0.15, z];
+    return [x, 0.14, z];
   }, [surfBreak.latLon]);
 
   const shortName = React.useMemo(
@@ -691,94 +471,37 @@ function SurfBreakBeacon({
     [surfBreak.name]
   );
 
-  // Gently expanding translucent cyan-white water rings over photographed reef breaks
-  useFrame((state) => {
-    const t = state.clock.elapsedTime;
-    const baseOpacity = anyPlotSelected ? 0.22 : 0.46;
-
-    const cycleA = (t * 0.28 + index * 0.23) % 1;
-    const cycleB = (cycleA + 0.5) % 1;
-
-    if (outerRingARef.current && matARef.current) {
-      const sA = 0.75 + cycleA * 2.85;
-      outerRingARef.current.scale.set(sA, sA, 1);
-      matARef.current.opacity = Math.sin(cycleA * Math.PI) * baseOpacity;
-    }
-
-    if (outerRingBRef.current && matBRef.current) {
-      const sB = 0.75 + cycleB * 2.85;
-      outerRingBRef.current.scale.set(sB, sB, 1);
-      matBRef.current.opacity = Math.sin(cycleB * Math.PI) * baseOpacity;
-    }
-  });
-
   return (
     <group position={worldPos} name={`surf-break-${surfBreak.id}`}>
-      {/* Steady subtle reef anchor ring */}
+      {/* Single static crisp hairline white-cyan reef marker ring */}
       <mesh
-        geometry={coreRingGeometry}
-        rotation={[-Math.PI / 2, 0, 0]}
-        raycast={noopRaycast}
-        renderOrder={2}
-      >
-        <meshBasicMaterial
-          color="#CFFAFE"
-          transparent
-          opacity={anyPlotSelected ? 0.28 : 0.55}
-          depthWrite={false}
-          side={THREE.DoubleSide}
-        />
-      </mesh>
-
-      {/* Dual phase-offset expanding ocean swell rings */}
-      <mesh
-        ref={outerRingARef}
         geometry={ringGeometry}
         rotation={[-Math.PI / 2, 0, 0]}
         raycast={noopRaycast}
         renderOrder={2}
       >
         <meshBasicMaterial
-          ref={matARef}
-          color="#E0F7FA"
+          color="#E6F6F8"
           transparent
-          opacity={0.3}
+          opacity={anyPlotSelected ? 0.18 : 0.35}
           depthWrite={false}
           side={THREE.DoubleSide}
         />
       </mesh>
 
-      <mesh
-        ref={outerRingBRef}
-        geometry={ringGeometry}
-        rotation={[-Math.PI / 2, 0, 0]}
-        raycast={noopRaycast}
-        renderOrder={2}
-      >
-        <meshBasicMaterial
-          ref={matBRef}
-          color="#A5F3FC"
-          transparent
-          opacity={0.3}
-          depthWrite={false}
-          side={THREE.DoubleSide}
-        />
-      </mesh>
-
-      {/* Ultra-clean compact dark-glass surf tag (non-interactive so it never blocks orbiting) */}
+      {/* Understated translucent dark-ink editorial surf break label */}
       <Html
-        position={[0, 1.45, 0]}
+        position={[0, 1.35, 0]}
         center
-        zIndexRange={[10, 0]}
+        zIndexRange={[8, 0]}
         style={{ pointerEvents: "none" }}
       >
         <div
-          className={`pointer-events-none select-none flex items-center gap-1.5 whitespace-nowrap rounded-full border border-cyan-200/25 bg-slate-950/68 px-2 py-0.5 text-[10px] font-medium tracking-wide text-cyan-50 shadow-[0_6px_20px_rgba(0,0,0,0.35)] backdrop-blur-md transition-all duration-300 ${
-            anyPlotSelected ? "scale-90 opacity-50" : "opacity-95"
+          className={`pointer-events-none select-none whitespace-nowrap rounded border border-[#F8F6F1]/15 bg-[#0B171D]/68 px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.12em] text-[#F8F6F1]/90 backdrop-blur-sm transition-opacity duration-300 ${
+            anyPlotSelected ? "opacity-45" : "opacity-90"
           }`}
         >
-          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-cyan-300 shadow-[0_0_7px_rgba(103,232,249,0.9)]" />
-          <span>{shortName}</span>
+          {shortName}
         </div>
       </Html>
     </group>
@@ -804,24 +527,20 @@ export function RealPlotOverlays({
 
   // Shared geometries disposed cleanly on unmount
   const shared = React.useMemo(() => {
-    const pinGeometries: SharedPinGeometries = {
-      rod: new THREE.CylinderGeometry(0.036, 0.042, 1.24, 8),
-      cap: new THREE.OctahedronGeometry(0.135, 0),
-      collar: new THREE.RingGeometry(0.11, 0.21, 16),
+    const stakeGeometries: SharedStakeGeometries = {
+      rod: new THREE.CylinderGeometry(0.05, 0.05, 1.0, 10),
+      cap: new THREE.SphereGeometry(0.085, 12, 10),
     };
-    const surfRing = new THREE.RingGeometry(0.92, 1.12, 36);
-    const surfCoreRing = new THREE.RingGeometry(0.32, 0.54, 24);
+    const surfRing = new THREE.RingGeometry(0.96, 1.06, 48);
 
-    return { pinGeometries, surfRing, surfCoreRing };
+    return { stakeGeometries, surfRing };
   }, []);
 
   React.useEffect(() => {
     return () => {
-      shared.pinGeometries.rod.dispose();
-      shared.pinGeometries.cap.dispose();
-      shared.pinGeometries.collar.dispose();
+      shared.stakeGeometries.rod.dispose();
+      shared.stakeGeometries.cap.dispose();
       shared.surfRing.dispose();
-      shared.surfCoreRing.dispose();
     };
   }, [shared]);
 
@@ -840,7 +559,7 @@ export function RealPlotOverlays({
             isHovered={plot.id === hoveredPlotId}
             isDimmed={!matchesFilter}
             anySelected={anySelected}
-            pinGeometries={shared.pinGeometries}
+            stakeGeometries={shared.stakeGeometries}
             onHover={onHoverPlot}
             onSelect={onSelectPlot}
           />
@@ -848,14 +567,12 @@ export function RealPlotOverlays({
       })}
 
       {showSurfBreaks &&
-        surfBreaks.map((surfBreak, idx) => (
-          <SurfBreakBeacon
+        surfBreaks.map((surfBreak) => (
+          <SurfBreakMarker
             key={surfBreak.id}
             surfBreak={surfBreak}
-            index={idx}
             anyPlotSelected={anySelected}
             ringGeometry={shared.surfRing}
-            coreRingGeometry={shared.surfCoreRing}
           />
         ))}
     </group>

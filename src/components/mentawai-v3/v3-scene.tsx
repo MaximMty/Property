@@ -55,7 +55,7 @@ class V3SceneErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="flex h-full w-full items-center justify-center bg-[#061826] p-8 text-center text-white">
+        <div className="flex h-full w-full items-center justify-center bg-[#0B171D] p-8 text-center text-[#F8F6F1]">
           <div className="max-w-md space-y-3">
             <p className="font-display text-lg font-semibold">
               WebGL 3D Viewport Unavailable
@@ -97,18 +97,8 @@ export function V3Scene({
   const lighting = V3_LIGHTING_PRESETS[timeOfDay];
   const isSunset = timeOfDay === "sunset";
 
-  const soldShowcasePlot = React.useMemo(
-    () => plots.find((p) => p.status === "sold") ?? null,
-    [plots]
-  );
-
   const shouldRenderSelectedVilla = Boolean(
-    selectedPlot && showVillaConcept && selectedPlot.id !== soldShowcasePlot?.id
-  );
-  const shouldRenderSoldVilla = Boolean(
-    soldShowcasePlot &&
-      terrainVersion > 0 &&
-      (selectedPlot?.id !== soldShowcasePlot.id || showVillaConcept)
+    selectedPlot && showVillaConcept && terrainVersion > 0
   );
 
   return (
@@ -193,7 +183,7 @@ export function V3Scene({
             terrainVersion={terrainVersion}
           />
 
-          {/* Astra-Style Holographic Parcels + Real Mentawai Surf Break Beacons */}
+          {/* Quiet Editorial Architectural Survey Parcels + Mentawai Surf Break Markers */}
           <RealPlotOverlays
             plots={plots}
             surfBreaks={KARANGMAJAT_SURF_BREAKS}
@@ -207,17 +197,7 @@ export function V3Scene({
             onSelectPlot={onSelectPlot}
           />
 
-          {/* Active BuildView Villa on Sold Ridge Parcel KM-07 */}
-          {shouldRenderSoldVilla && soldShowcasePlot && (
-            <RealVillaPreview
-              plot={soldShowcasePlot}
-              terrainField={terrainField}
-              terrainVersion={terrainVersion}
-              isSunset={isSunset}
-            />
-          )}
-
-          {/* Optional True-Scale Luxury Villa Concept on Selected Real Beachfront */}
+          {/* Optional True-Scale Villa Concept (Strictly On-Demand — Land-First Default OFF) */}
           {shouldRenderSelectedVilla && selectedPlot && (
             <RealVillaPreview
               plot={selectedPlot}

@@ -34,7 +34,8 @@ export function V3CameraRig({
   onAltitudeChange,
 }: V3CameraRigProps) {
   const controlsRef = React.useRef<OrbitControlsImpl>(null);
-  const { camera } = useThree();
+  const { camera, size } = useThree();
+  const isPortrait = size.width < size.height;
 
   const desiredPos = React.useRef(
     new THREE.Vector3(...KARANGMAJAT_OVERVIEW_CAMERA.position)
@@ -50,8 +51,14 @@ export function V3CameraRig({
   // Trigger smooth cinematic drone flight whenever selection or preset changes
   React.useEffect(() => {
     if (!selectedPlot || cameraPreset === "overview") {
-      desiredPos.current.set(...KARANGMAJAT_OVERVIEW_CAMERA.position);
-      desiredTarget.current.set(...KARANGMAJAT_OVERVIEW_CAMERA.target);
+      if (isPortrait) {
+        // Pull back smoothly on narrow portrait mobile so all 7 parcels & both coasts fit cleanly
+        desiredPos.current.set(-8, 700, 560);
+        desiredTarget.current.set(-8, 0, 16);
+      } else {
+        desiredPos.current.set(...KARANGMAJAT_OVERVIEW_CAMERA.position);
+        desiredTarget.current.set(...KARANGMAJAT_OVERVIEW_CAMERA.target);
+      }
     } else {
       const { position, target } = getV3PlotCamera(
         selectedPlot,
@@ -62,7 +69,7 @@ export function V3CameraRig({
       desiredTarget.current.set(...target);
     }
     isTransitioning.current = true;
-  }, [selectedPlot, cameraPreset, transitionNonce, terrainField]);
+  }, [selectedPlot, cameraPreset, transitionNonce, terrainField, isPortrait]);
 
   // Immediately yield flight when user grabs mouse/touch to orbit or zoom manually
   React.useEffect(() => {
@@ -145,7 +152,7 @@ export function V3CameraRig({
       autoRotate={autoRotate && !isTransitioning.current}
       autoRotateSpeed={isCloseMode ? 0.55 : 0.22}
       minDistance={isCloseMode ? 14 : 65}
-      maxDistance={isCloseMode ? 220 : 680}
+      maxDistance={isCloseMode ? 220 : isPortrait ? 1150 : 680}
       minPolarAngle={0.12}
       maxPolarAngle={Math.PI / 2 - 0.06}
       target={KARANGMAJAT_OVERVIEW_CAMERA.target}

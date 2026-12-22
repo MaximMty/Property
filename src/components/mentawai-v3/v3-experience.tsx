@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import * as THREE from "three";
-import { Building2, Satellite } from "lucide-react";
+import { ArchipelagoMark } from "./v3-glyphs";
 import {
   createEmptyTerrainField,
   latLonToWorldXZ,
@@ -55,7 +55,7 @@ export function V3MentawaiExperience() {
   const [cameraPreset, setCameraPreset] =
     React.useState<V3CameraPreset>("overview");
   const [autoRotate, setAutoRotate] = React.useState(false);
-  const [showVillaConcept, setShowVillaConcept] = React.useState(true);
+  const [showVillaConcept, setShowVillaConcept] = React.useState(false);
   const [showSurfBreaks, setShowSurfBreaks] = React.useState(true);
   const [transitionNonce, setTransitionNonce] = React.useState(0);
   const [cameraAltitudeM, setCameraAltitudeM] = React.useState(3080);
@@ -104,7 +104,8 @@ export function V3MentawaiExperience() {
 
         const tex = new THREE.CanvasTexture(satelliteCanvas);
         tex.colorSpace = THREE.SRGBColorSpace;
-        tex.anisotropy = 8;
+        tex.generateMipmaps = true;
+        tex.anisotropy = 16;
         tex.minFilter = THREE.LinearMipmapLinearFilter;
         tex.magFilter = THREE.LinearFilter;
         tex.needsUpdate = true;
@@ -126,7 +127,8 @@ export function V3MentawaiExperience() {
 
         const hdTex = new THREE.CanvasTexture(z16Canvas);
         hdTex.colorSpace = THREE.SRGBColorSpace;
-        hdTex.anisotropy = 8;
+        hdTex.generateMipmaps = true;
+        hdTex.anisotropy = 16;
         hdTex.minFilter = THREE.LinearMipmapLinearFilter;
         hdTex.magFilter = THREE.LinearFilter;
         hdTex.needsUpdate = true;
@@ -196,6 +198,7 @@ export function V3MentawaiExperience() {
   const handleSelectPlot = React.useCallback((plotId: string) => {
     setSelectedPlotId(plotId);
     setHoveredPlotId(null);
+    setShowVillaConcept(false);
     setCameraPreset("plot-orbit");
     setAutoRotate(false);
     setTransitionNonce((n) => n + 1);
@@ -203,6 +206,7 @@ export function V3MentawaiExperience() {
 
   const handleClearSelection = React.useCallback(() => {
     setSelectedPlotId(null);
+    setShowVillaConcept(false);
     setCameraPreset("overview");
     setAutoRotate(false);
     setTransitionNonce((n) => n + 1);
@@ -213,6 +217,7 @@ export function V3MentawaiExperience() {
       setCameraPreset(preset);
       if (preset === "overview") {
         setSelectedPlotId(null);
+        setShowVillaConcept(false);
         setAutoRotate(false);
       } else if (preset === "low-drone") {
         setAutoRotate(false);
@@ -267,7 +272,7 @@ export function V3MentawaiExperience() {
   const isReady = canvasReady && baseLoaded;
 
   return (
-    <main className="relative h-screen w-screen overflow-hidden bg-[#061826]">
+    <main className="relative h-dvh w-screen overflow-hidden bg-[#0B171D]">
       <V3Scene
         plots={KARANGMAJAT_PLOTS}
         selectedPlot={selectedPlot}
@@ -323,26 +328,24 @@ export function V3MentawaiExperience() {
         elevationM={selectedElevationM}
       />
 
-      {/* Refined Geospatial Loading Veil */}
+      {/* Minimalist Architectural Loading Veil */}
       <div
-        className={`pointer-events-none fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#061826] text-white transition-opacity duration-700 ${
+        className={`pointer-events-none fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#0B171D] text-[#F8F6F1] transition-opacity duration-700 ${
           isReady ? "opacity-0" : "opacity-100"
         }`}
         aria-hidden={isReady}
       >
-        <div className="flex items-center gap-3.5">
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white text-slate-950 shadow-lg">
-            <Building2 className="h-5 w-5" />
-          </div>
-          <div>
-            <p className="font-display text-lg font-semibold tracking-tight">
-              Pulau Karangmajat · Mentawai
+        <div className="flex flex-col items-center gap-4 text-center">
+          <ArchipelagoMark className="h-8 w-8 text-[#F8F6F1]/85" />
+          <div className="space-y-1.5">
+            <p className="font-[family-name:var(--font-editorial)] text-2xl font-normal tracking-[0.02em] text-[#F8F6F1]">
+              Pulau Karangmajat
             </p>
-            <p className="flex items-center gap-1.5 text-xs text-cyan-200/85">
-              <Satellite className="h-3.5 w-3.5 animate-pulse" />
-              Streaming Real Satellite Imagery &amp; 3D Elevation DEM...
+            <p className="text-[10px] font-medium uppercase tracking-[0.26em] text-[#F8F6F1]/55">
+              MENTAWAI ARCHIPELAGO · WEST SUMATRA
             </p>
           </div>
+          <div className="mt-1 h-px w-12 bg-[#F8F6F1]/20" />
         </div>
       </div>
     </main>

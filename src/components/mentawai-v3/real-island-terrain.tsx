@@ -287,7 +287,8 @@ const TERRAIN_FRAGMENT_SHADER = /* glsl */ `
     vec2 microGrad = vec2(hR - hL, hU - hD);
 
     // --- 2. Dynamic Ultra-HD Zoom-18 (0.59m/px) Detail Patch with Soft 8% Edge Feather ---
-    // Kept in uniform control flow (uHasDetail) so GPU mipmap derivatives stay artifact-free
+    // Kept in uniform control flow (uHasDetail) so GPU mipmap derivatives stay artifact-free.
+    // Includes subtle 5-tap unsharp-mask contrast sharpening (1.0 texel kernel, clamped cleanly).
     if (uHasDetail > 0.5) {
       float du = (vWorldPos.x - uDetailBounds.x) / max(0.0001, uDetailBounds.y - uDetailBounds.x);
       // worldZMin is North (top of CanvasTexture -> detailUv.y = 1.0); worldZMax is South (0.0)
@@ -300,11 +301,32 @@ const TERRAIN_FRAGMENT_SHADER = /* glsl */ `
       vec2 detailUv = vec2(du, dv);
       vec3 detailCol = sampleDetail(detailUv);
 
-      vec2 dTap = uDetailTexelSize * 1.15;
-      float dhL = microHeightProxy(sampleDetail(detailUv - vec2(dTap.x, 0.0)));
-      float dhR = microHeightProxy(sampleDetail(detailUv + vec2(dTap.x, 0.0)));
-      float dhD = microHeightProxy(sampleDetail(detailUv - vec2(0.0, dTap.y)));
-      float dhU = microHeightProxy(sampleDetail(detailUv + vec2(0.0, dTap.y)));
+      // 1.0 texel 4-neighbor taps shared cleanly by 5-tap unsharp mask & micro-relief gradient
+      vec2 dTap = uDetailTexelSize;
+      vec3 dColL = sampleDetail(detailUv - vec2(dTap.x, 0.0));
+      vec3 dColR = sampleDetail(detailUv + vec2(dTap.x, 0.0));
+      vec3 dColD = sampleDetail(detailUv - vec2(0.0, dTap.y));
+      vec3 dColU = sampleDetail(detailUv + vec2(0.0, dTap.y));
+
+      float closeSharp = 1.0 - smoothstep(38.0, 135.0, camDist);
+      float detailBlend = detailWeight * closeSharp;
+      if (detailBlend > 0.01) {
+        vec3 blurCol = (dColL + dColR + dColD + dColU) * 0.25;
+        vec3 highPass = detailCol - blurCol;
+        vec3 sharpDelta = clamp(highPass * (0.42 * detailBlend), vec3(-0.07), vec3(0.07));
+        vec3 nbMin = min(detailCol, min(min(dColL, dColR), min(dColD, dColU)));
+        vec3 nbMax = max(detailCol, max(max(dColL, dColR), max(dColD, dColU)));
+        detailCol = clamp(
+          detailCol + sharpDelta,
+          max(vec3(0.0), nbMin * 0.88),
+          min(vec3(1.0), nbMax * 1.12 + 0.01)
+        );
+      }
+
+      float dhL = microHeightProxy(dColL);
+      float dhR = microHeightProxy(dColR);
+      float dhD = microHeightProxy(dColD);
+      float dhU = microHeightProxy(dColU);
       vec2 detailGrad = vec2(dhR - dhL, dhU - dhD);
 
       satColor = mix(satColor, detailCol, detailWeight);
@@ -349,6 +371,18 @@ const TERRAIN_FRAGMENT_SHADER = /* glsl */ `
     // Subtle sunlit warm canopy grazing translucency during Morning & Golden Hour
     float canopyRim = pow(1.0 - max(dot(N_land, V), 0.0), 3.0) * max(dot(V, -L), 0.0);
     litLand += satColor * uSunColor * canopyRim * greenExcess * (0.14 + 0.26 * sunsetFactor);
+
+    // Distance-faded organic micro-grain texture on land pixels strictly up close (< 75 units)
+    // Adds subtle tactile sand & palm-canopy crispness without bilinear zoom blur (amplitude ±0.022)
+    float closeGrainFade = 1.0 - smoothstep(18.0, 75.0, camDist);
+    float landGrainMask = smoothstep(0.25, 0.78, landFactor) * closeGrainFade;
+    if (landGrainMask > 0.005) {
+      float gCoarse = noise2D(vWorldPos.xz * 3.8);
+      float gFine = noise2D(vWorldPos.xz * 9.5 + vec2(17.3, 41.9));
+      float organicGrain = (gCoarse * 0.55 + gFine * 0.45) * 2.0 - 1.0;
+      float lumaScale = mix(0.22, 1.0, sqrt(clamp(satLuma, 0.0, 1.0)));
+      litLand = max(vec3(0.0), litLand + vec3(organicGrain * 0.022 * lumaScale * landGrainMask));
+    }
 
     // --- 4. Live Optical Water Layer Over Real Photographed Coral Reefs & Surf Breaks ---
     // Preserve 100% of photographed turquoise lagoons, coral shelves, sandbars & whitewater surf!
