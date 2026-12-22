@@ -2,7 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { getSupabaseEnvStatus } from "@/lib/supabase/env";
 
-const PUBLIC_PATHS = ["/login", "/signup", "/auth/callback", "/api/health"];
+const PUBLIC_PATHS = ["/login", "/signup", "/auth/callback", "/api/health", "/v2", "/v3"];
 
 export async function middleware(request: NextRequest) {
   const { configured, url, anonKey } = getSupabaseEnvStatus();
