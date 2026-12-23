@@ -30,7 +30,7 @@ export interface RealPlotOverlaysProps {
 const noopRaycast: THREE.Object3D["raycast"] = () => {};
 
 // ---------------------------------------------------------------------------
-// Quiet Natural Editorial Cartography Palette (Aman / Architectural Survey)
+// Editorial Cartography Palette (High-Contrast Over Rainforest & Coral Reef)
 // ---------------------------------------------------------------------------
 const CARTOGRAPHY_STATUS: Record<
   V3PlotStatus,
@@ -38,24 +38,196 @@ const CARTOGRAPHY_STATUS: Record<
     washHex: string;
     lineHex: string;
     dotClass: string;
+    idleFillOpacity: number;
+    idleLineOpacity: number;
+    idleLineWidth: number;
   }
 > = {
   available: {
-    washHex: "#1F6E4A",
-    lineHex: "#1F6E4A",
+    washHex: "#2AD48E",
+    lineHex: "#82F0C2",
     dotClass: "bg-[#1F6E4A]",
+    idleFillOpacity: 0.19,
+    idleLineOpacity: 0.92,
+    idleLineWidth: 2.15,
   },
   reserved: {
-    washHex: "#B47B2B",
-    lineHex: "#B47B2B",
+    washHex: "#F59E0B",
+    lineHex: "#FDE068",
     dotClass: "bg-[#B47B2B]",
+    idleFillOpacity: 0.19,
+    idleLineOpacity: 0.92,
+    idleLineWidth: 2.15,
   },
   sold: {
-    washHex: "#78716C",
-    lineHex: "#78716C",
+    washHex: "#A8A29E",
+    lineHex: "#DDD8CE",
     dotClass: "bg-[#78716C]",
+    idleFillOpacity: 0.14,
+    idleLineOpacity: 0.84,
+    idleLineWidth: 1.95,
   },
 };
+
+// ---------------------------------------------------------------------------
+// Animated Mentawai Reef Surf-Break Swell-Line Shader
+// ---------------------------------------------------------------------------
+// Renders organic, curved whitewater wave-crest lines rolling shoreward across
+// each verified Mentawai reef break (Rifles, Kandui Left, 4 Bobs, Baby Kandui).
+const SURF_SWELL_VERTEX_SHADER = /* glsl */ `
+  varying vec2 vUv;
+
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const SURF_SWELL_FRAGMENT_SHADER = /* glsl */ `
+  uniform float uTime;
+  uniform float uOpacity;
+  uniform float uPhaseOffset;
+  uniform float uBend;
+  uniform float uPeelSkew;
+  uniform float uWaveCount;
+
+  varying vec2 vUv;
+
+  void main() {
+    // Normalized local break coordinates: x along wave face [-1, 1], y offshore -> shoreward [-1, 1]
+    float x = (vUv.x - 0.5) * 2.0;
+    float y = (vUv.y - 0.5) * 2.0;
+
+    // Gentle organic ocean swell undulation along the breaking lip
+    float ripple =
+      sin(x * 4.8 + uTime * 0.62 + uPhaseOffset * 6.28318) * 0.032 +
+      sin(x * 10.6 - uTime * 0.94 + y * 2.2) * 0.014;
+
+    // Reef-refraction arc curvature + subtle right/left peeling angle
+    float curvedY = y - (x * x) * uBend - x * uPeelSkew + ripple;
+
+    // Continuously rolling parallel wave lines gliding offshore (-y) -> shoreward (+y)
+    float travel = curvedY * (uWaveCount * 0.5) - uTime * 0.36 + uPhaseOffset;
+    float cell = fract(travel);
+
+    // Distance to crisp moving wave crest line (centered at cell = 0.5)
+    float distToCrest = abs(cell - 0.5);
+    float centerPeak = 1.0 - smoothstep(0.0, 0.94, abs(x));
+    float crestWidth = mix(0.064, 0.128, centerPeak);
+    float crestLine = 1.0 - smoothstep(crestWidth * 0.36, crestWidth * 1.38, distToCrest);
+
+    // Soft lacy whitewater foam wake trailing immediately behind the crest (cell < 0.5)
+    float behind = max(0.0, 0.5 - cell);
+    float foamTrail =
+      exp(-behind * 7.8) *
+      smoothstep(0.55, 0.45, cell) *
+      (0.35 + 0.65 * centerPeak);
+
+    // Subtle shadowed steep wave face immediately ahead of the breaking lip (cell > 0.5)
+    // Adds natural wave depth & keeps crests legible even over bright turquoise coral shallows (4 Bobs)
+    float ahead = max(0.0, cell - 0.5);
+    float troughShadow =
+      exp(-ahead * 12.0) *
+      smoothstep(0.47, 0.56, cell) *
+      (0.28 + 0.72 * centerPeak);
+
+    // Subtle moving surf foam shimmer along the wake
+    float foamGrain = 0.78 + 0.22 * sin(x * 16.0 + travel * 5.0 + uTime * 1.15);
+
+    // Seamless elliptical envelope so wave lines materialize offshore and dissolve gently over reef
+    float envX = 1.0 - smoothstep(0.24, 0.98, abs(x));
+    float envY = smoothstep(-0.98, -0.22, y) * (1.0 - smoothstep(0.22, 0.98, y));
+    float radialFade = 1.0 - smoothstep(0.68, 1.0, length(vec2(x * 0.90, y * 0.92)));
+    float envelope = envX * envY * radialFade;
+
+    // Gentle Indian Ocean swell-set breathing cadence
+    float setCadence = 0.88 + 0.12 * sin(uTime * 0.44 + uPhaseOffset * 6.28318);
+
+    vec3 crestColor = vec3(1.0, 1.0, 1.0);
+    vec3 wakeColor = vec3(0.74, 0.94, 0.98);
+    vec3 troughColor = vec3(0.04, 0.21, 0.28);
+
+    float brightEnergy = crestLine * 0.98 + foamTrail * 0.46 * foamGrain;
+    float shadowEnergy = troughShadow * 0.24 * (1.0 - crestLine);
+    float totalEnergy = brightEnergy + shadowEnergy;
+
+    vec3 brightCol = mix(wakeColor, crestColor, clamp(crestLine * 1.2, 0.0, 1.0));
+    vec3 finalColor = mix(brightCol, troughColor, clamp(shadowEnergy / max(totalEnergy, 0.0001), 0.0, 0.55));
+    float alpha = clamp(totalEnergy * envelope * setCadence * uOpacity, 0.0, 0.96);
+
+    if (alpha < 0.004) discard;
+    gl_FragColor = vec4(finalColor, alpha);
+  }
+`;
+
+interface SurfBreakGeometryConfig {
+  /** Unit vector [tx, tz] pointing shoreward along the real reef swell travel direction */
+  shoreDir: [number, number];
+  /** Span along the wave face in world units (1 unit ≈ 9.78m) */
+  width: number;
+  /** Sweep distance along swell travel direction in world units */
+  depth: number;
+  /** Parabolic reef-refraction arc curvature */
+  bend: number;
+  /** Subtle directional peel skew (+ right-hander, - left-hander) */
+  peelSkew: number;
+  /** Number of rolling wave crests across the break window */
+  waveCount: number;
+}
+
+const SURF_BREAK_SWELL_CONFIG: Record<string, SurfBreakGeometryConfig> = {
+  rifles: {
+    shoreDir: [-0.79, -0.61],
+    width: 46,
+    depth: 32,
+    bend: 0.24,
+    peelSkew: 0.14,
+    waveCount: 3.2,
+  },
+  "kandui-left": {
+    shoreDir: [0.65, -0.76],
+    width: 44,
+    depth: 30,
+    bend: 0.26,
+    peelSkew: -0.15,
+    waveCount: 3.2,
+  },
+  "four-bobs": {
+    shoreDir: [-0.82, 0.57],
+    width: 44,
+    depth: 30,
+    bend: 0.22,
+    peelSkew: 0.1,
+    waveCount: 3.0,
+  },
+  "baby-kandui": {
+    shoreDir: [0.91, 0.41],
+    width: 48,
+    depth: 32,
+    bend: 0.28,
+    peelSkew: -0.11,
+    waveCount: 3.0,
+  },
+};
+
+const DEFAULT_SURF_SWELL_CONFIG: SurfBreakGeometryConfig = {
+  shoreDir: [0, -1],
+  width: 34,
+  depth: 24,
+  bend: 0.24,
+  peelSkew: 0.0,
+  waveCount: 3.0,
+};
+
+interface SurfSwellUniforms {
+  [uniform: string]: THREE.IUniform<unknown>;
+  uTime: THREE.IUniform<number>;
+  uOpacity: THREE.IUniform<number>;
+  uPhaseOffset: THREE.IUniform<number>;
+  uBend: THREE.IUniform<number>;
+  uPeelSkew: THREE.IUniform<number>;
+  uWaveCount: THREE.IUniform<number>;
+}
 
 // ---------------------------------------------------------------------------
 // Terrain-Conforming Parcel Geometry Builders
@@ -234,12 +406,12 @@ function SingleRealPlotParcel({
       const fillGeo = buildTerrainConformingParcelGeometry(
         polygonXZ,
         terrainField,
-        0.14
+        0.18
       );
       const linePts = buildTerrainPerimeterLinePoints(
         polygonXZ,
         terrainField,
-        0.22,
+        0.32,
         12
       );
       const corners = polygonXZ.map<[number, number, number]>(([x, z]) => [
@@ -284,15 +456,15 @@ function SingleRealPlotParcel({
     const dt = Math.min(rawDelta, 0.05);
     const ease = 1 - Math.exp(-dt * 9.0);
 
-    let targetFillOpacity = 0.11;
+    let targetFillOpacity = palette.idleFillOpacity;
     if (isDimmed) {
       targetFillOpacity = 0.02;
     } else if (isSelected) {
-      targetFillOpacity = 0.09;
+      targetFillOpacity = 0.1;
     } else if (isHovered) {
-      targetFillOpacity = 0.26;
+      targetFillOpacity = 0.3;
     } else if (anySelected) {
-      targetFillOpacity = 0.045;
+      targetFillOpacity = 0.06;
     }
 
     fillMat.opacity = THREE.MathUtils.lerp(
@@ -325,15 +497,25 @@ function SingleRealPlotParcel({
   };
 
   const isHighlighted = isHovered || isSelected;
-  const borderColor = isHighlighted ? "#FAF8F4" : palette.lineHex;
+  const borderColor = isHovered
+    ? "#FFFFFF"
+    : isSelected
+      ? "#FAF8F4"
+      : palette.lineHex;
   const borderOpacity = isDimmed
-    ? 0.14
-    : isHighlighted
-      ? 0.94
-      : anySelected
-        ? 0.36
-        : 0.78;
-  const lineWidth = isSelected ? 2.6 : isHovered ? 2.2 : 1.5;
+    ? 0.16
+    : isHovered
+      ? 0.98
+      : isSelected
+        ? 0.96
+        : anySelected
+          ? 0.48
+          : palette.idleLineOpacity;
+  const lineWidth = isSelected
+    ? 2.9
+    : isHovered
+      ? 2.8
+      : palette.idleLineWidth;
   const showSurveyStakes = !isDimmed && (isHighlighted || !anySelected);
 
   // Strictly hidden when selected (unobstructed beach & canopy view) or dimmed
@@ -356,7 +538,7 @@ function SingleRealPlotParcel({
           ref={fillMatRef}
           color={palette.washHex}
           transparent
-          opacity={0.11}
+          opacity={palette.idleFillOpacity}
           depthWrite={false}
           side={THREE.DoubleSide}
           polygonOffset
@@ -448,57 +630,204 @@ function SingleRealPlotParcel({
 }
 
 // ---------------------------------------------------------------------------
-// Calm Editorial Mentawai Surf Break Marker (Static, No Pulsing)
+// Terrain-Conforming Surf-Break Swell Patch Geometry Builder
+// ---------------------------------------------------------------------------
+// Conforms each surf-break patch smoothly above the real DEM/reef mesh so shallow
+// reef elevation never clips the rolling wave lines while island ridges still occlude properly.
+function buildTerrainConformingSurfGeometry(
+  centerX: number,
+  centerZ: number,
+  swellYaw: number,
+  width: number,
+  depth: number,
+  terrainField: RealTerrainField,
+  yOffset = 0.48,
+  segments = 14
+): THREE.BufferGeometry {
+  const cosY = Math.cos(swellYaw);
+  const sinY = Math.sin(swellYaw);
+  const stride = segments + 1;
+
+  const positions = new Float32Array(stride * stride * 3);
+  const uvs = new Float32Array(stride * stride * 2);
+  const indices: number[] = [];
+
+  let pIdx = 0;
+  let uIdx = 0;
+
+  for (let iv = 0; iv <= segments; iv++) {
+    const v = iv / segments;
+    const lz = -(v - 0.5) * depth;
+
+    for (let iu = 0; iu <= segments; iu++) {
+      const u = iu / segments;
+      const lx = (u - 0.5) * width;
+
+      const rx = lx * cosY + lz * sinY;
+      const rz = -lx * sinY + lz * cosY;
+      const wy = terrainField.sampleWorldY(centerX + rx, centerZ + rz) + yOffset;
+
+      positions[pIdx++] = rx;
+      positions[pIdx++] = wy;
+      positions[pIdx++] = rz;
+
+      uvs[uIdx++] = u;
+      uvs[uIdx++] = v;
+    }
+  }
+
+  for (let iv = 0; iv < segments; iv++) {
+    for (let iu = 0; iu < segments; iu++) {
+      const a = iv * stride + iu;
+      const b = a + 1;
+      const c = (iv + 1) * stride + iu + 1;
+      const d = (iv + 1) * stride + iu;
+      indices.push(a, b, c, a, c, d);
+    }
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+// ---------------------------------------------------------------------------
+// Animated Mentawai Surf Break Marker (Rolling Ocean Swell Lines)
 // ---------------------------------------------------------------------------
 interface SurfBreakMarkerProps {
   surfBreak: MentawaiSurfBreak;
+  index: number;
+  terrainField: RealTerrainField;
+  terrainVersion: number;
   anyPlotSelected: boolean;
-  ringGeometry: THREE.RingGeometry;
 }
 
 function SurfBreakMarker({
   surfBreak,
+  index,
+  terrainField,
+  terrainVersion,
   anyPlotSelected,
-  ringGeometry,
 }: SurfBreakMarkerProps) {
-  const worldPos = React.useMemo<[number, number, number]>(() => {
-    const [x, z] = latLonToWorldXZ(surfBreak.latLon[0], surfBreak.latLon[1]);
-    return [x, 0.14, z];
-  }, [surfBreak.latLon]);
+  const config =
+    SURF_BREAK_SWELL_CONFIG[surfBreak.id] ?? DEFAULT_SURF_SWELL_CONFIG;
+
+  const [centerX, centerZ] = React.useMemo(
+    () => latLonToWorldXZ(surfBreak.latLon[0], surfBreak.latLon[1]),
+    [surfBreak.latLon]
+  );
+
+  // Orient local +v (wave travel direction) strictly shoreward along real reef swell vector
+  const swellYaw = React.useMemo(() => {
+    const [tx, tz] = config.shoreDir;
+    return Math.atan2(-tx, -tz);
+  }, [config.shoreDir]);
 
   const shortName = React.useMemo(
     () => formatShortSurfBreakName(surfBreak.name),
     [surfBreak.name]
   );
 
-  return (
-    <group position={worldPos} name={`surf-break-${surfBreak.id}`}>
-      {/* Single static crisp hairline white-cyan reef marker ring */}
-      <mesh
-        geometry={ringGeometry}
-        rotation={[-Math.PI / 2, 0, 0]}
-        raycast={noopRaycast}
-        renderOrder={2}
-      >
-        <meshBasicMaterial
-          color="#E6F6F8"
-          transparent
-          opacity={anyPlotSelected ? 0.18 : 0.35}
-          depthWrite={false}
-          side={THREE.DoubleSide}
-        />
-      </mesh>
+  const { swellGeometry, labelY } = React.useMemo(() => {
+    void terrainVersion;
+    const geo = buildTerrainConformingSurfGeometry(
+      centerX,
+      centerZ,
+      swellYaw,
+      config.width,
+      config.depth,
+      terrainField,
+      0.48,
+      14
+    );
+    const centerTerrainY = terrainField.sampleWorldY(centerX, centerZ);
+    return {
+      swellGeometry: geo,
+      labelY: centerTerrainY + 1.95,
+    };
+  }, [
+    centerX,
+    centerZ,
+    swellYaw,
+    config.width,
+    config.depth,
+    terrainField,
+    terrainVersion,
+  ]);
 
-      {/* Understated translucent dark-ink editorial surf break label */}
+  React.useEffect(() => {
+    return () => {
+      swellGeometry.dispose();
+    };
+  }, [swellGeometry]);
+
+  const swellShader = React.useMemo(() => {
+    const uniforms: SurfSwellUniforms = {
+      uTime: { value: 0 },
+      uOpacity: { value: 0.9 },
+      uPhaseOffset: { value: index * 0.29 },
+      uBend: { value: config.bend },
+      uPeelSkew: { value: config.peelSkew },
+      uWaveCount: { value: config.waveCount },
+    };
+
+    const material = new THREE.ShaderMaterial({
+      uniforms,
+      vertexShader: SURF_SWELL_VERTEX_SHADER,
+      fragmentShader: SURF_SWELL_FRAGMENT_SHADER,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
+    });
+
+    return { uniforms, material };
+  }, [index, config.bend, config.peelSkew, config.waveCount]);
+
+  React.useEffect(() => {
+    return () => {
+      swellShader.material.dispose();
+    };
+  }, [swellShader]);
+
+  useFrame((state, rawDelta) => {
+    const dt = Math.min(rawDelta, 0.05);
+    const ease = 1 - Math.exp(-dt * 6.0);
+    const targetOpacity = anyPlotSelected ? 0.36 : 0.92;
+
+    swellShader.uniforms.uTime.value = state.clock.elapsedTime;
+    swellShader.uniforms.uOpacity.value = THREE.MathUtils.lerp(
+      swellShader.uniforms.uOpacity.value,
+      targetOpacity,
+      ease
+    );
+  });
+
+  return (
+    <group position={[centerX, 0, centerZ]} name={`surf-break-${surfBreak.id}`}>
+      {/* Terrain-conforming animated curved surf-swell wave lines rolling shoreward across the reef */}
+      <mesh
+        geometry={swellGeometry}
+        material={swellShader.material}
+        raycast={noopRaycast}
+        renderOrder={4}
+      />
+
+      {/* Understated translucent dark-ink editorial surf break label positioned cleanly above the wave lines */}
       <Html
-        position={[0, 1.35, 0]}
+        position={[0, labelY, 0]}
         center
         zIndexRange={[8, 0]}
         style={{ pointerEvents: "none" }}
       >
         <div
-          className={`pointer-events-none select-none whitespace-nowrap rounded border border-[#F8F6F1]/15 bg-[#0B171D]/68 px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.12em] text-[#F8F6F1]/90 backdrop-blur-sm transition-opacity duration-300 ${
-            anyPlotSelected ? "opacity-45" : "opacity-90"
+          className={`pointer-events-none -translate-y-7 select-none whitespace-nowrap rounded border border-[#F8F6F1]/20 bg-[#0B171D]/[0.68] px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.12em] text-[#F8F6F1]/95 shadow-sm backdrop-blur-sm transition-opacity duration-300 ${
+            anyPlotSelected ? "opacity-45" : "opacity-95"
           }`}
         >
           {shortName}
@@ -531,16 +860,14 @@ export function RealPlotOverlays({
       rod: new THREE.CylinderGeometry(0.05, 0.05, 1.0, 10),
       cap: new THREE.SphereGeometry(0.085, 12, 10),
     };
-    const surfRing = new THREE.RingGeometry(0.96, 1.06, 48);
 
-    return { stakeGeometries, surfRing };
+    return { stakeGeometries };
   }, []);
 
   React.useEffect(() => {
     return () => {
       shared.stakeGeometries.rod.dispose();
       shared.stakeGeometries.cap.dispose();
-      shared.surfRing.dispose();
     };
   }, [shared]);
 
@@ -567,12 +894,14 @@ export function RealPlotOverlays({
       })}
 
       {showSurfBreaks &&
-        surfBreaks.map((surfBreak) => (
+        surfBreaks.map((surfBreak, idx) => (
           <SurfBreakMarker
             key={surfBreak.id}
             surfBreak={surfBreak}
+            index={idx}
+            terrainField={terrainField}
+            terrainVersion={terrainVersion}
             anyPlotSelected={anySelected}
-            ringGeometry={shared.surfRing}
           />
         ))}
     </group>
